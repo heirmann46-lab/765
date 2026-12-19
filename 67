@@ -1,5 +1,5 @@
 --[[
-	PROJECT SPIDER-MAN — PC ONLY EDITION (WEB RESTORED)
+	PROJECT SPIDER-MAN — PC ONLY EDITION (ROPE FROM HAND, NO GLOW BEAM ON SWING)
 	LOCATION : StarterPlayer -> StarterPlayerScripts -> SpiderManSystem
 	RIG      : R15 & R6
 	PLATFORM : PC (Keyboard & Mouse only)
@@ -32,7 +32,7 @@ local SOUND_IDS = {
 	SWOOSH        = "rbxassetid://1127797047",
 	AIR_WIND      = "rbxassetid://2306939610",
 	IMPACT        = "rbxassetid://1275399688829015",
-	IMPACT_ALT    = "rbxassetid://127539968829015",
+	IMPACT_ALT    = "rbxassetid://1275399688829015",
 }
 
 ------------------------------------------------------------------------------------------------
@@ -531,7 +531,7 @@ local function playLandingAnimation()
 end
 
 ------------------------------------------------------------------------------------------------
--- WEB VISUALS (RESTORED & ENHANCED)
+-- WEB VISUALS
 ------------------------------------------------------------------------------------------------
 local function ensureVFXFolder()
 	if VFXFolder and VFXFolder.Parent then return VFXFolder end
@@ -926,10 +926,13 @@ local function stopSwing(applyVault)
 	State.IsSwinging = false
 	stopAnim("WebSwing", 0.2)
 
-	if PhysicsObjects.SwingRope then PhysicsObjects.SwingRope.Enabled = false end
+	if PhysicsObjects.SwingRope then
+		PhysicsObjects.SwingRope.Enabled = false
+		PhysicsObjects.SwingRope.Visible = false
+	end
 	if PhysicsObjects.SwingVectorForce then PhysicsObjects.SwingVectorForce.Enabled = false; PhysicsObjects.SwingVectorForce.Force = Vector3.zero end
 	if PhysicsObjects.SwingAlignOrientation then PhysicsObjects.SwingAlignOrientation.Enabled = false end
-	if PhysicsObjects.SwingWebBeamMain then PhysicsObjects.SwingWebBeamMain:Destroy(); PhysicsObjects.SwingWebBeamMain = nil end
+	if PhysicsObjects.SwingWebBeamMain then PhysicsObjects.SwingWebBeamMain:Destroy(); PhysicsObjects.SwingWebBeamMain = nil; PhysicsObjects.SwingWebBeamCore = nil end
 	if PhysicsObjects.SwingWebStrand then PhysicsObjects.SwingWebStrand:Destroy(); PhysicsObjects.SwingWebStrand = nil end
 	if PhysicsObjects.SpeedTrailRight then PhysicsObjects.SpeedTrailRight.Enabled = false end
 	if PhysicsObjects.SpeedTrailLeft then PhysicsObjects.SpeedTrailLeft.Enabled = false end
@@ -988,20 +991,24 @@ local function startSwing()
 	State.CurrentRopeLength = initialDist
 	PhysicsObjects.SwingAnchorPart.Position = anchorPos
 
-	PhysicsObjects.SwingRope.Attachment0 = PhysicsObjects.RootAttachment
+	-- Нить RopeConstraint идёт из запястья (руки), а не из торса; светящийся Beam при раскачке отключён
+	PhysicsObjects.SwingRope.Attachment0 = wristAtt
 	PhysicsObjects.SwingRope.Attachment1 = PhysicsObjects.SwingAnchorAttachment
 	PhysicsObjects.SwingRope.Length = initialDist
+	PhysicsObjects.SwingRope.Color = BrickColor.new("White")
+	PhysicsObjects.SwingRope.Thickness = 0.14
 	PhysicsObjects.SwingRope.Visible = true
 	PhysicsObjects.SwingRope.Enabled = true
+
+	if PhysicsObjects.SwingWebBeamMain then
+		PhysicsObjects.SwingWebBeamMain:Destroy()
+		PhysicsObjects.SwingWebBeamMain = nil
+		PhysicsObjects.SwingWebBeamCore = nil
+	end
 
 	PhysicsObjects.SwingVectorForce.Enabled = true
 	PhysicsObjects.SwingAlignOrientation.Enabled = true
 	Humanoid.AutoRotate = false
-
-	if PhysicsObjects.SwingWebBeamMain then PhysicsObjects.SwingWebBeamMain:Destroy() end
-	local mainBeam, coreBeam = createWebBeam(wristAtt, PhysicsObjects.SwingAnchorAttachment, 0.25, 0.16, CONFIG.Visuals.WebColor)
-	PhysicsObjects.SwingWebBeamMain = mainBeam
-	PhysicsObjects.SwingWebBeamCore = coreBeam
 
 	if PhysicsObjects.SpeedTrailRight then PhysicsObjects.SpeedTrailRight.Enabled = true end
 	if PhysicsObjects.SpeedTrailLeft then PhysicsObjects.SpeedTrailLeft.Enabled = true end
@@ -1018,12 +1025,6 @@ local function updateSwingPhysics(dt)
 	local toAnchor = State.SwingAnchorPos - pos
 	local distToAnchor = toAnchor.Magnitude
 	local ropeDir = safeUnit(toAnchor, Vector3.yAxis)
-
-	if PhysicsObjects.SwingWebBeamMain and PhysicsObjects.SwingWebBeamCore then
-		local sag = math.max(0, 1 - (os.clock() - State.SwingStartTime) * 5.5) * 2.2
-		PhysicsObjects.SwingWebBeamMain.CurveSize0 = sag
-		PhysicsObjects.SwingWebBeamCore.CurveSize0 = sag + 0.25
-	end
 
 	local groundRay = Workspace:Raycast(pos, Vector3.new(0, -18, 0), getRayParams())
 	if groundRay then
@@ -2068,7 +2069,9 @@ local function setupCharacter(char)
 
 	PhysicsObjects.SwingAnchorPart, PhysicsObjects.SwingAnchorAttachment = makeAnchorPart("SpiderSwingAnchor")
 	local swingRope = Instance.new("RopeConstraint", RootPart)
-	swingRope.Attachment0 = rootAtt; swingRope.Attachment1 = PhysicsObjects.SwingAnchorAttachment; swingRope.Restitution = 0.05; swingRope.Visible = true; swingRope.Enabled = false
+	swingRope.Attachment0 = rootAtt; swingRope.Attachment1 = PhysicsObjects.SwingAnchorAttachment
+	swingRope.Restitution = 0.05; swingRope.Color = BrickColor.new("White"); swingRope.Thickness = 0.14
+	swingRope.Visible = false; swingRope.Enabled = false
 	PhysicsObjects.SwingRope = swingRope
 
 	local swingVF = Instance.new("VectorForce", RootPart)
