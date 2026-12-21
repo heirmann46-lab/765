@@ -1,6 +1,6 @@
 --[[
 
-	PROJECT SPIDER-MAN — PC ONLY EDITION (VISUAL HAND ROPE, NO GLOW BEAM, NO HAND FREEZE)
+	PROJECT SPIDER-MAN — PC ONLY EDITION (VISUAL HAND ROPE, NO GLOW BEAM, NO HAND FREEZE, R6 SPIDER-VERSE ANIM)
 
 	LOCATION : StarterPlayer -> StarterPlayerScripts -> SpiderManSystem
 
@@ -883,6 +883,214 @@ local function makeCharacterUpright()
 	Humanoid.PlatformStand = false
 
 	Humanoid.AutoRotate = true
+
+end
+
+
+
+------------------------------------------------------------------------------------------------
+
+-- R6 SPIDER-VERSE PROCEDURAL ANIMATION (12 FPS STEPPED STYLE)
+
+------------------------------------------------------------------------------------------------
+
+local SpiderVerseAnim = {
+
+	FPS = 12,
+
+	Accum = 0,
+
+	DefaultC0 = {},
+
+	Joints = {},
+
+	Initialized = false,
+
+}
+
+
+
+local function setupR6SpiderVerseJoints(char)
+
+	SpiderVerseAnim.Initialized = false
+
+	SpiderVerseAnim.Joints = {}
+
+	SpiderVerseAnim.DefaultC0 = {}
+
+
+
+	local torso = char:FindFirstChild("Torso")
+
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+
+	if not torso or not hrp then return end
+
+
+
+	local map = {
+
+		Root = hrp:FindFirstChild("RootJoint"),
+
+		Neck = torso:FindFirstChild("Neck"),
+
+		RSh  = torso:FindFirstChild("Right Shoulder"),
+
+		LSh  = torso:FindFirstChild("Left Shoulder"),
+
+		RHip = torso:FindFirstChild("Right Hip"),
+
+		LHip = torso:FindFirstChild("Left Hip"),
+
+	}
+
+
+
+	for name, joint in pairs(map) do
+
+		if joint and joint:IsA("Motor6D") then
+
+			SpiderVerseAnim.Joints[name] = joint
+
+			SpiderVerseAnim.DefaultC0[name] = joint.C0
+
+		end
+
+	end
+
+	SpiderVerseAnim.Initialized = true
+
+end
+
+
+
+local function applyPose(pose, lerpAlpha)
+
+	for name, joint in pairs(SpiderVerseAnim.Joints) do
+
+		local def = SpiderVerseAnim.DefaultC0[name]
+
+		local offset = pose[name] or CFrame.new()
+
+		if def and joint.Parent then
+
+			joint.C0 = joint.C0:Lerp(def * offset, lerpAlpha)
+
+		end
+
+	end
+
+end
+
+
+
+local function updateSpiderVerseR6Anim(dt)
+
+	if IsR15 or not SpiderVerseAnim.Initialized or not RootPart or not Humanoid then return end
+
+
+
+	SpiderVerseAnim.Accum += dt
+
+	if SpiderVerseAnim.Accum < (1 / SpiderVerseAnim.FPS) then
+
+		return
+
+	end
+
+	SpiderVerseAnim.Accum = 0
+
+
+
+	local t = os.clock()
+
+	local vel = RootPart.AssemblyLinearVelocity
+
+	local speed = vel.Magnitude
+
+	local pose = {}
+
+
+
+	if State.IsSwinging then
+
+		local handIsRight = (State.ActiveHand == "Right")
+
+		local sway = math.sin(t * 9) * 0.08
+
+
+
+		pose.Root = CFrame.new(0, 0.25, 0) * CFrame.Angles(math.rad(-22), math.rad(handIsRight and -14 or 14), math.rad(handIsRight and -12 or 12) + sway)
+
+		pose.Neck = CFrame.Angles(math.rad(18), math.rad(handIsRight and 14 or -14), 0)
+
+
+
+		if handIsRight then
+
+			pose.RSh  = CFrame.Angles(math.rad(145), math.rad(-15), math.rad(20))
+
+			pose.LSh  = CFrame.Angles(math.rad(-35), math.rad(25), math.rad(-55) + sway)
+
+			pose.RHip = CFrame.Angles(math.rad(55), math.rad(-10), math.rad(15))
+
+			pose.LHip = CFrame.Angles(math.rad(-25), math.rad(10), math.rad(-12))
+
+		else
+
+			pose.LSh  = CFrame.Angles(math.rad(145), math.rad(15), math.rad(-20))
+
+			pose.RSh  = CFrame.Angles(math.rad(-35), math.rad(-25), math.rad(55) + sway)
+
+			pose.LHip = CFrame.Angles(math.rad(55), math.rad(10), math.rad(-15))
+
+			pose.RHip = CFrame.Angles(math.rad(-25), math.rad(-10), math.rad(12))
+
+		end
+
+
+
+		applyPose(pose, 0.85)
+
+	elseif State.IsGliding then
+
+		pose.Root = CFrame.Angles(math.rad(-75), 0, math.rad(math.sin(t * 14) * 4))
+
+		pose.Neck = CFrame.Angles(math.rad(65), 0, 0)
+
+		pose.RSh  = CFrame.Angles(math.rad(10), math.rad(-15), math.rad(85))
+
+		pose.LSh  = CFrame.Angles(math.rad(10), math.rad(15), math.rad(-85))
+
+		pose.RHip = CFrame.Angles(math.rad(-10), 0, math.rad(10))
+
+		pose.LHip = CFrame.Angles(math.rad(-10), 0, math.rad(-10))
+
+		applyPose(pose, 0.75)
+
+	elseif not isGrounded() and speed > 12 then
+
+		local wobble = math.sin(t * 16) * 0.1
+
+		pose.Root = CFrame.Angles(math.rad(clamp(vel.Y * -0.5, -25, 30)), 0, wobble)
+
+		pose.Neck = CFrame.Angles(math.rad(-15), 0, -wobble * 0.5)
+
+		pose.RSh  = CFrame.Angles(math.rad(45) + wobble, 0, math.rad(40))
+
+		pose.LSh  = CFrame.Angles(math.rad(20) - wobble, 0, math.rad(-45))
+
+		pose.RHip = CFrame.Angles(math.rad(40), 0, math.rad(18))
+
+		pose.LHip = CFrame.Angles(math.rad(-20), 0, math.rad(-15))
+
+		applyPose(pose, 0.7)
+
+	else
+
+		applyPose({}, 0.5)
+
+	end
 
 end
 
@@ -2034,8 +2242,6 @@ local function startSwing()
 
 
 
-	-- Физический RopeConstraint остаётся на RootPart (не фризит руку), а визуальная нить идёт из запястья
-
 	if PhysicsObjects.SwingRope then
 
 		PhysicsObjects.SwingRope.Attachment0 = PhysicsObjects.RootAttachment
@@ -2165,8 +2371,6 @@ local function updateSwingPhysics(dt)
 	totalForce += tangentDir * (CONFIG.Swing.TangentialDriveForce * surgeMult)
 
 
-
-	-- Мягкое удержание на дуге без жёсткого фриза
 
 	if distToAnchor > State.CurrentRopeLength then
 
@@ -4140,6 +4344,8 @@ local function setupCharacter(char)
 
 	IsR15 = (Humanoid.RigType == Enum.HumanoidRigType.R15)
 
+	if not IsR15 then setupR6SpiderVerseJoints(char) end
+
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
@@ -4503,6 +4709,8 @@ RunService.RenderStepped:Connect(function(dt)
 		State.CurrentRoll = 0; State.ShakeIntensity = 0
 
 	end
+
+	updateSpiderVerseR6Anim(dt)
 
 	updateHUDVisuals(dt)
 
