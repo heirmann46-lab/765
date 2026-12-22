@@ -570,6 +570,7 @@ Joints = {},
 Initialized = false,
 StepAccum = 0,
 CurrentPose = {},
+LegDrag = 0,
 }
 
 local function setupR6Joints(char)
@@ -578,6 +579,7 @@ R6Rig.Joints = {}
 R6Rig.DefaultC0 = {}
 R6Rig.StepAccum = 0
 R6Rig.CurrentPose = {}
+R6Rig.LegDrag = 0
 
 local torso = char:FindFirstChild("Torso")
 local hrp = char:FindFirstChild("HumanoidRootPart")
@@ -632,6 +634,7 @@ local fps = CONFIG.Animations.R6FPS or 12
 local frameInterval = 1 / fps
 R6Rig.StepAccum += dt
 if R6Rig.StepAccum < frameInterval then return end
+local stepDt = R6Rig.StepAccum
 R6Rig.StepAccum = R6Rig.StepAccum % frameInterval
 
 local t = os.clock()
@@ -680,31 +683,45 @@ elseif State.IsAttacking then
 	applyR6PoseStepped(pose, 1.0)
 
 elseif State.IsSwinging then
-	-- Miles Morales Spider-Verse 12FPS swing silhouette
+	-- Miles Morales Spider-Verse 12FPS swing silhouette with torso/arms leading & legs trailing behind
 	local handIsRight = (State.ActiveHand == "Right")
 	local toAnchor = State.SwingAnchorPos - RootPart.Position
-	local pullPitch = clamp(toAnchor.Unit.Y * 26, -18, 34)
+	local ropeDir = safeUnit(toAnchor, Vector3.yAxis)
+	local velDir = safeUnit(vel, RootPart.CFrame.LookVector)
+	local diveFactor = clamp(-velDir.Y, 0, 1)
+	local climbFactor = clamp(velDir.Y, 0, 1)
+	local speedNorm = clamp(speed / 95, 0.2, 1.2)
+
+	-- Follow-through drag on the legs (lags behind torso/arms on dives, whips forward on upswings)
+	local targetDrag = (diveFactor * 1.0 - climbFactor * 0.45) * speedNorm
+	R6Rig.LegDrag = lerp(R6Rig.LegDrag, targetDrag, clamp(stepDt * 6.5, 0, 1))
+
 	local whipBeat = math.sin(t * 11.5)
 	local accent = (whipBeat > 0.35) and 1 or ((whipBeat < -0.35) and -1 or 0)
-	local speedLean = clamp(speed * 0.42, 18, 44)
 
-	pose.Root = CFrame.new(0, 0.15, 0) * CFrame.Angles(
-		math.rad(-speedLean - pullPitch * 0.35),
-		math.rad((handIsRight and -22 or 22) + accent * 6),
-		math.rad((handIsRight and -16 or 16) + accent * 7)
+	-- Torso & head surge forward along the arc
+	local torsoPitch = -clamp(24 + diveFactor * 36 * speedNorm - climbFactor * 14, 10, 62)
+	pose.Root = CFrame.new(0, 0.22 * speedNorm, -0.22 * diveFactor) * CFrame.Angles(
+		math.rad(torsoPitch),
+		math.rad((handIsRight and -24 or 24) + accent * 6),
+		math.rad((handIsRight and -14 or 14) + accent * 7)
 	)
-	pose.Neck = CFrame.Angles(math.rad(24), math.rad(handIsRight and 20 or -20), math.rad(accent * 5))
+	pose.Neck = CFrame.Angles(math.rad(28 + diveFactor * 14), math.rad(handIsRight and 22 or -22), math.rad(accent * 5))
+
+	-- Legs trail behind (negative/trailing rotation in R6 Motor6D space) then snap forward on climb
+	local legTrailDeg = -clamp(18 + R6Rig.LegDrag * 58, -12, 74)
+	local legSplitDeg = (18 + accent * 12) * speedNorm
 
 	if handIsRight then
-		pose.RSh  = CFrame.Angles(math.rad(-14), math.rad(-18), math.rad(164))
-		pose.LSh  = CFrame.Angles(math.rad(18), math.rad(24), math.rad(-56 - accent * 14))
-		pose.RHip = CFrame.Angles(math.rad(-14), 0, math.rad(76 + accent * 10))
-		pose.LHip = CFrame.Angles(math.rad(12), 0, math.rad(-44 + accent * 8))
+		pose.RSh  = CFrame.Angles(math.rad(-16 - diveFactor * 12), math.rad(-18), math.rad(168))
+		pose.LSh  = CFrame.Angles(math.rad(24 + diveFactor * 18), math.rad(26), math.rad(-62 - accent * 16))
+		pose.RHip = CFrame.Angles(math.rad(legTrailDeg - legSplitDeg * 0.35), 0, math.rad(34 + accent * 10))
+		pose.LHip = CFrame.Angles(math.rad(legTrailDeg * 0.82 + legSplitDeg * 0.45), 0, math.rad(-26 + accent * 8))
 	else
-		pose.LSh  = CFrame.Angles(math.rad(-14), math.rad(18), math.rad(-164))
-		pose.RSh  = CFrame.Angles(math.rad(18), math.rad(-24), math.rad(56 + accent * 14))
-		pose.LHip = CFrame.Angles(math.rad(-14), 0, math.rad(-76 - accent * 10))
-		pose.RHip = CFrame.Angles(math.rad(12), 0, math.rad(44 - accent * 8))
+		pose.LSh  = CFrame.Angles(math.rad(-16 - diveFactor * 12), math.rad(18), math.rad(-168))
+		pose.RSh  = CFrame.Angles(math.rad(24 + diveFactor * 18), math.rad(-26), math.rad(62 + accent * 16))
+		pose.LHip = CFrame.Angles(math.rad(legTrailDeg - legSplitDeg * 0.35), 0, math.rad(-34 - accent * 10))
+		pose.RHip = CFrame.Angles(math.rad(legTrailDeg * 0.82 + legSplitDeg * 0.45), 0, math.rad(26 - accent * 8))
 	end
 	applyR6PoseStepped(pose, snap)
 
@@ -742,6 +759,7 @@ elseif not isGrounded() and speed > 14 then
 	applyR6PoseStepped(pose, 0.85)
 
 else
+	R6Rig.LegDrag = lerp(R6Rig.LegDrag, 0, clamp(stepDt * 8, 0, 1))
 	applyR6PoseStepped({}, 0.75)
 end
 
