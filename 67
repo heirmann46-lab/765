@@ -1,5 +1,5 @@
 --[[
-PROJECT SPIDER-MAN — PC ONLY EDITION (NO BEAMS, CLEAN ROPE WEBS, R6 UPSIDE-DOWN HANG, BLUE LIGHTNING POWERS, FORCE R6 TOGGLE)
+PROJECT SPIDER-MAN — PC ONLY EDITION (NO BEAMS, CLEAN ROPE WEBS, R6 UPSIDE-DOWN HANG, BLUE LIGHTNING POWERS, FORCE R6 TOGGLE, MILES 12FPS R6)
 LOCATION : StarterPlayer -> StarterPlayerScripts -> SpiderManSystem
 RIG      : R15 & R6 (supports Force R6 Mode toggle in Settings)
 PLATFORM : PC (Keyboard & Mouse only)
@@ -16,7 +16,6 @@ local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
 -- CORE ASSET IDS (ANIMATIONS & SOUNDS)
-
 local WEB_SWING_ANIM = "rbxassetid://97674654492880"
 local WALL_CRAWL_ANIM = "rbxassetid://507765644"
 local WEB_HANG_ANIM  = "rbxassetid://125903067740797"
@@ -35,7 +34,6 @@ IMPACT_ALT    = "rbxassetid://127539968829015",
 }
 
 -- RUNTIME USER SETTINGS
-
 local SETTINGS = {
 BuildingDetection  = true,
 SwingFrontFlip     = true,
@@ -47,7 +45,6 @@ ForceR6Mode        = false,
 }
 
 -- MASTER CONFIGURATION TABLE
-
 local CONFIG = {
 Animations = {
 WebSwing  = WEB_SWING_ANIM,
@@ -56,6 +53,7 @@ WebHang   = WEB_HANG_ANIM,
 Flip      = FLIP_ANIM,
 Landing   = LANDING_ANIM,
 WebZip    = WEB_ZIP_ANIM,
+R6FPS     = 12,
 },
 
 Visuals = {
@@ -261,7 +259,6 @@ Keybinds = {
 }
 
 -- STATE MANAGEMENT
-
 local Character, Humanoid, RootPart, Animator
 local IsR15 = true
 
@@ -367,7 +364,6 @@ Buttons = {}, SettingsPanel = nil, SettingToggles = {},
 }
 
 -- HELPERS
-
 local function clamp(v, mn, mx) return math.max(mn, math.min(mx, v)) end
 local function lerp(a, b, t) return a + (b - a) * clamp(t, 0, 1) end
 local function safeUnit(v, fb) return v.Magnitude > 1e-4 and v.Unit or (fb or Vector3.new(0, 0, -1)) end
@@ -455,7 +451,6 @@ Humanoid.AutoRotate = true
 end
 
 -- AUDIO
-
 local function setupSounds()
 if not RootPart then return end
 local function makeSound(name, id, vol, speed, looped)
@@ -497,7 +492,6 @@ if s then s.PlaybackSpeed = (pitch or 1.0) + math.random(-6, 6) * 0.01; s.TimePo
 end
 
 -- CLEAN WEB LINE HELPER (NO BEAMS ANYWHERE!)
-
 local function ensureVFXFolder()
 if VFXFolder and VFXFolder.Parent then return VFXFolder end
 VFXFolder = Workspace:FindFirstChild("SpiderManVFX_" .. LocalPlayer.Name)
@@ -524,8 +518,7 @@ rope.Parent = folder
 return rope
 end
 
--- ANIMATIONS (R15 TRACKS + R6 HIGH-QUALITY PROCEDURAL)
-
+-- ANIMATIONS (R15 TRACKS + R6 MILES 12FPS PROCEDURAL)
 local function loadCharacterAnimations()
 if not Humanoid then return end
 Animator = Humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator", Humanoid)
@@ -575,12 +568,16 @@ local R6Rig = {
 DefaultC0 = {},
 Joints = {},
 Initialized = false,
+StepAccum = 0,
+CurrentPose = {},
 }
 
 local function setupR6Joints(char)
 R6Rig.Initialized = false
 R6Rig.Joints = {}
 R6Rig.DefaultC0 = {}
+R6Rig.StepAccum = 0
+R6Rig.CurrentPose = {}
 
 local torso = char:FindFirstChild("Torso")
 local hrp = char:FindFirstChild("HumanoidRootPart")
@@ -615,12 +612,15 @@ end
 end
 end
 
-local function applyR6Pose(pose, lerpAlpha)
+local function applyR6PoseStepped(pose, snapAlpha)
 for name, joint in pairs(R6Rig.Joints) do
 local def = R6Rig.DefaultC0[name]
 local offset = pose[name] or CFrame.new()
 if def and joint.Parent then
-joint.C0 = joint.C0:Lerp(def * offset, lerpAlpha)
+local prev = R6Rig.CurrentPose[name] or CFrame.new()
+local nextOffset = prev:Lerp(offset, snapAlpha)
+R6Rig.CurrentPose[name] = nextOffset
+joint.C0 = def * nextOffset
 end
 end
 end
@@ -628,83 +628,121 @@ end
 local function updateR6Animations(dt)
 if IsR15 or not R6Rig.Initialized or not RootPart or not Humanoid then return end
 
+local fps = CONFIG.Animations.R6FPS or 12
+local frameInterval = 1 / fps
+R6Rig.StepAccum += dt
+if R6Rig.StepAccum < frameInterval then return end
+R6Rig.StepAccum = R6Rig.StepAccum % frameInterval
+
 local t = os.clock()
 local vel = RootPart.AssemblyLinearVelocity
 local speed = vel.Magnitude
 local pose = {}
-local alpha = clamp(dt * 12, 0, 1)
+local snap = 0.78
 
 if State.IsHanging then
-	local breathe = math.sin(t * 2.2) * 0.04
+	local snapWave = (math.floor(t * 4) % 2 == 0) and 1 or -1
 	pose.Root = CFrame.new(0, 0, 0)
-	pose.Neck = CFrame.Angles(math.rad(-18) + breathe, math.sin(t * 0.9) * 0.08, 0)
-	pose.RSh  = CFrame.Angles(math.rad(-12), math.rad(15), math.rad(140) + breathe)
-	pose.LSh  = CFrame.Angles(math.rad(18), math.rad(-25), math.rad(-68) - breathe)
-	pose.RHip = CFrame.Angles(math.rad(-22), math.rad(-12), math.rad(38))
-	pose.LHip = CFrame.Angles(math.rad(-22), math.rad(12), math.rad(-38))
-	applyR6Pose(pose, clamp(dt * 10, 0, 1))
+	pose.Neck = CFrame.Angles(math.rad(-22), math.rad(14 * snapWave), math.rad(6 * snapWave))
+	pose.RSh  = CFrame.Angles(math.rad(-8), math.rad(18), math.rad(148))
+	pose.LSh  = CFrame.Angles(math.rad(22), math.rad(-28), math.rad(-76))
+	pose.RHip = CFrame.Angles(math.rad(-26), math.rad(-14), math.rad(44))
+	pose.LHip = CFrame.Angles(math.rad(-26), math.rad(14), math.rad(-44))
+	applyR6PoseStepped(pose, 0.85)
+
+elseif State.IsLightningPunching then
+	pose.Root = CFrame.new(0, 0.2, -0.3) * CFrame.Angles(math.rad(-18), math.rad(-32), math.rad(-10))
+	pose.Neck = CFrame.Angles(math.rad(12), math.rad(28), 0)
+	pose.RSh  = CFrame.Angles(math.rad(-16), math.rad(10), math.rad(96))
+	pose.LSh  = CFrame.Angles(math.rad(28), math.rad(-22), math.rad(-54))
+	pose.RHip = CFrame.Angles(math.rad(-12), 0, math.rad(56))
+	pose.LHip = CFrame.Angles(math.rad(14), 0, math.rad(-48))
+	applyR6PoseStepped(pose, 1.0)
+
+elseif State.IsVenomSmashing then
+	local falling = vel.Y < -10
+	pose.Root = CFrame.Angles(math.rad(falling and 34 or -28), 0, 0)
+	pose.Neck = CFrame.Angles(math.rad(falling and -24 or 22), 0, 0)
+	pose.RSh  = CFrame.Angles(math.rad(-10), 0, math.rad(falling and 158 or 120))
+	pose.LSh  = CFrame.Angles(math.rad(-10), 0, math.rad(falling and -158 or -120))
+	pose.RHip = CFrame.Angles(0, 0, math.rad(falling and 68 or 24))
+	pose.LHip = CFrame.Angles(0, 0, math.rad(falling and -68 or -24))
+	applyR6PoseStepped(pose, 1.0)
+
+elseif State.IsAttacking then
+	local s = (State.ComboStep % 2 == 0) and 1 or -1
+	pose.Root = CFrame.Angles(math.rad(-10), math.rad(26 * s), math.rad(8 * s))
+	pose.Neck = CFrame.Angles(math.rad(8), math.rad(-22 * s), 0)
+	pose.RSh  = CFrame.Angles(math.rad(-8), 0, math.rad(s > 0 and 104 or 42))
+	pose.LSh  = CFrame.Angles(math.rad(-8), 0, math.rad(s < 0 and -104 or -42))
+	pose.RHip = CFrame.Angles(0, 0, math.rad(s > 0 and 52 or -22))
+	pose.LHip = CFrame.Angles(0, 0, math.rad(s < 0 and -52 or 22))
+	applyR6PoseStepped(pose, 1.0)
 
 elseif State.IsSwinging then
+	-- Miles Morales Spider-Verse 12FPS swing silhouette
 	local handIsRight = (State.ActiveHand == "Right")
-	local sway = math.sin(t * 7.5) * 0.05
-	local speedPitch = clamp(speed * 0.35, 14, 34)
+	local toAnchor = State.SwingAnchorPos - RootPart.Position
+	local pullPitch = clamp(toAnchor.Unit.Y * 26, -18, 34)
+	local whipBeat = math.sin(t * 11.5)
+	local accent = (whipBeat > 0.35) and 1 or ((whipBeat < -0.35) and -1 or 0)
+	local speedLean = clamp(speed * 0.42, 18, 44)
 
-	pose.Root = CFrame.new(0, 0.1, 0) * CFrame.Angles(
-		math.rad(-speedPitch),
-		math.rad(handIsRight and -14 or 14),
-		math.rad(handIsRight and -10 or 10) + sway
+	pose.Root = CFrame.new(0, 0.15, 0) * CFrame.Angles(
+		math.rad(-speedLean - pullPitch * 0.35),
+		math.rad((handIsRight and -22 or 22) + accent * 6),
+		math.rad((handIsRight and -16 or 16) + accent * 7)
 	)
-	pose.Neck = CFrame.Angles(math.rad(18), math.rad(handIsRight and 14 or -14), 0)
+	pose.Neck = CFrame.Angles(math.rad(24), math.rad(handIsRight and 20 or -20), math.rad(accent * 5))
 
 	if handIsRight then
-		pose.RSh  = CFrame.Angles(math.rad(-10), math.rad(-12), math.rad(152))
-		pose.LSh  = CFrame.Angles(math.rad(10), math.rad(18), math.rad(-38) + sway)
-		pose.RHip = CFrame.Angles(math.rad(-8), 0, math.rad(62))
-		pose.LHip = CFrame.Angles(math.rad(6), 0, math.rad(-28))
+		pose.RSh  = CFrame.Angles(math.rad(-14), math.rad(-18), math.rad(164))
+		pose.LSh  = CFrame.Angles(math.rad(18), math.rad(24), math.rad(-56 - accent * 14))
+		pose.RHip = CFrame.Angles(math.rad(-14), 0, math.rad(76 + accent * 10))
+		pose.LHip = CFrame.Angles(math.rad(12), 0, math.rad(-44 + accent * 8))
 	else
-		pose.LSh  = CFrame.Angles(math.rad(-10), math.rad(12), math.rad(-152))
-		pose.RSh  = CFrame.Angles(math.rad(10), math.rad(-18), math.rad(38) - sway)
-		pose.LHip = CFrame.Angles(math.rad(-8), 0, math.rad(-62))
-		pose.RHip = CFrame.Angles(math.rad(6), 0, math.rad(28))
+		pose.LSh  = CFrame.Angles(math.rad(-14), math.rad(18), math.rad(-164))
+		pose.RSh  = CFrame.Angles(math.rad(18), math.rad(-24), math.rad(56 + accent * 14))
+		pose.LHip = CFrame.Angles(math.rad(-14), 0, math.rad(-76 - accent * 10))
+		pose.RHip = CFrame.Angles(math.rad(12), 0, math.rad(44 - accent * 8))
 	end
-	applyR6Pose(pose, alpha)
+	applyR6PoseStepped(pose, snap)
 
 elseif State.IsCrawling then
 	local moving = Humanoid.MoveDirection.Magnitude > 0.1 or getWorldMoveDirection().Magnitude > 0.1
-	local cycle = moving and (t * 9) or (t * 1.5)
-	local amp = moving and 0.65 or 0.05
-	local s = math.sin(cycle)
-	pose.Root = CFrame.Angles(math.rad(-12), 0, math.sin(cycle * 0.5) * 0.08 * (moving and 1 or 0))
-	pose.Neck = CFrame.Angles(math.rad(25), 0, 0)
-	pose.RSh  = CFrame.Angles(math.rad(-18), 0, math.rad(115) + s * amp)
-	pose.LSh  = CFrame.Angles(math.rad(-18), 0, math.rad(-115) + s * amp)
-	pose.RHip = CFrame.Angles(0, 0, math.rad(35) - s * amp * 0.85)
-	pose.LHip = CFrame.Angles(0, 0, math.rad(-35) - s * amp * 0.85)
-	applyR6Pose(pose, alpha)
+	local stepPhase = moving and (math.floor(t * 9) % 4) or 0
+	local s = (stepPhase == 1) and 1 or ((stepPhase == 3) and -1 or 0)
+	pose.Root = CFrame.Angles(math.rad(-16), math.rad(s * 8), 0)
+	pose.Neck = CFrame.Angles(math.rad(28), 0, 0)
+	pose.RSh  = CFrame.Angles(math.rad(-18), 0, math.rad(118 + s * 34))
+	pose.LSh  = CFrame.Angles(math.rad(-18), 0, math.rad(-118 + s * 34))
+	pose.RHip = CFrame.Angles(0, 0, math.rad(42 - s * 32))
+	pose.LHip = CFrame.Angles(0, 0, math.rad(-42 - s * 32))
+	applyR6PoseStepped(pose, 0.9)
 
 elseif State.IsGliding then
-	local wind = math.sin(t * 14) * 0.04
-	pose.Root = CFrame.Angles(math.rad(-72), 0, wind)
-	pose.Neck = CFrame.Angles(math.rad(58), 0, 0)
-	pose.RSh  = CFrame.Angles(math.rad(-8), math.rad(-10), math.rad(88) + wind)
-	pose.LSh  = CFrame.Angles(math.rad(-8), math.rad(10), math.rad(-88) - wind)
-	pose.RHip = CFrame.Angles(0, 0, math.rad(14) + wind * 0.5)
-	pose.LHip = CFrame.Angles(0, 0, math.rad(-14) - wind * 0.5)
-	applyR6Pose(pose, alpha)
+	local flutter = (math.floor(t * 10) % 2 == 0) and 4 or -4
+	pose.Root = CFrame.Angles(math.rad(-76), 0, math.rad(flutter))
+	pose.Neck = CFrame.Angles(math.rad(62), 0, 0)
+	pose.RSh  = CFrame.Angles(math.rad(-8), math.rad(-12), math.rad(94 + flutter))
+	pose.LSh  = CFrame.Angles(math.rad(-8), math.rad(12), math.rad(-94 - flutter))
+	pose.RHip = CFrame.Angles(0, 0, math.rad(18))
+	pose.LHip = CFrame.Angles(0, 0, math.rad(-18))
+	applyR6PoseStepped(pose, 0.8)
 
 elseif not isGrounded() and speed > 14 then
-	local wobble = math.sin(t * 11) * 0.06
-	local pitch = clamp(vel.Y * -0.45, -24, 28)
-	pose.Root = CFrame.Angles(math.rad(pitch), 0, wobble)
-	pose.Neck = CFrame.Angles(math.rad(-14), 0, -wobble * 0.5)
-	pose.RSh  = CFrame.Angles(math.rad(-12), 0, math.rad(58) + wobble)
-	pose.LSh  = CFrame.Angles(math.rad(-12), 0, math.rad(-58) - wobble)
-	pose.RHip = CFrame.Angles(0, 0, math.rad(46))
-	pose.LHip = CFrame.Angles(0, 0, math.rad(-32))
-	applyR6Pose(pose, alpha)
+	local snapSide = (math.floor(t * 8) % 2 == 0) and 1 or -1
+	local pitch = clamp(vel.Y * -0.48, -28, 32)
+	pose.Root = CFrame.Angles(math.rad(pitch), math.rad(snapSide * 8), math.rad(snapSide * 6))
+	pose.Neck = CFrame.Angles(math.rad(-16), math.rad(-snapSide * 8), 0)
+	pose.RSh  = CFrame.Angles(math.rad(-14), 0, math.rad(68 + snapSide * 10))
+	pose.LSh  = CFrame.Angles(math.rad(-14), 0, math.rad(-68 - snapSide * 10))
+	pose.RHip = CFrame.Angles(0, 0, math.rad(56))
+	pose.LHip = CFrame.Angles(0, 0, math.rad(-38))
+	applyR6PoseStepped(pose, 0.85)
 
 else
-	applyR6Pose({}, clamp(dt * 10, 0, 1))
+	applyR6PoseStepped({}, 0.75)
 end
 
 
@@ -737,7 +775,6 @@ end
 end
 
 -- VFX (NO BEAMS)
-
 local function spawnWebNozzleFlash(wristAtt)
 if not wristAtt then return end
 local p = Instance.new("Part")
@@ -930,7 +967,6 @@ PhysicsObjects.AnchorReticleRing = outerRing
 end
 
 -- 360 FLIP
-
 local function stopBodyFlip()
 State.IsFlipping = false
 if PhysicsObjects.FlipAlignOrientation then PhysicsObjects.FlipAlignOrientation.Enabled = false end
@@ -974,6 +1010,9 @@ task.spawn(function()
 	while State.IsFlipping and (os.clock() - startTime) < duration do
 		if not RootPart or not RootPart.Parent or State.IsSwinging or State.IsCrawling or State.IsHanging or State.IsGliding or State.IsWebZipping then break end
 		local alpha = clamp((os.clock() - startTime) / duration, 0, 1)
+		if not IsR15 then
+			alpha = math.floor(alpha * 12) / 12
+		end
 		local angle = alpha * math.pi * 2
 		local curFlat = Vector3.new(RootPart.AssemblyLinearVelocity.X, 0, RootPart.AssemblyLinearVelocity.Z)
 		if curFlat.Magnitude > 5 then baseCF = CFrame.lookAt(Vector3.zero, curFlat.Unit, Vector3.yAxis) end
@@ -994,7 +1033,6 @@ end)
 end
 
 -- SYSTEM 1: WEB SWINGING
-
 local function findBestSwingAnchor(previewOnly)
 if not RootPart then return nil, nil, false end
 local origin = RootPart.Position
@@ -1240,7 +1278,6 @@ end
 end
 
 -- SYSTEM 2: WALL & CEILING CRAWLING
-
 local function findClimbableSurface(customRange)
 if not RootPart then return nil end
 local origin, range, params = RootPart.Position, customRange or CONFIG.Crawl.DetectionDistance, getRayParams()
@@ -1369,7 +1406,6 @@ end
 end
 
 -- SYSTEM 3: WEB HANG (UPSIDE DOWN IN R6!)
-
 function stopWebHang()
 if not State.IsHanging then return end
 State.IsHanging = false
@@ -1458,7 +1494,6 @@ PhysicsObjects.HangAlignOrientation.CFrame = CFrame.fromMatrix(pos, rightVec, ta
 end
 
 -- SYSTEM 4: WEB ZIP
-
 local function performWebZip()
 if not RootPart or not Humanoid or not isCooldownReady("WebZip") then return end
 if not isGrounded() and State.AirZipCount >= CONFIG.WebZip.MaxAirChainZips then return end
@@ -1513,7 +1548,6 @@ end)
 end
 
 -- SYSTEM 5: SLINGSHOT
-
 local function cleanupSlingshotVisuals()
 for _, k in ipairs({ "SlingshotLeftLine", "SlingshotRightLine", "SlingshotLeftPart", "SlingshotRightPart" }) do
 if PhysicsObjects[k] then PhysicsObjects[k]:Destroy(); PhysicsObjects[k] = nil end
@@ -1562,7 +1596,6 @@ performBodyFlip("Front")
 end
 
 -- SYSTEM 6: GADGETS
-
 local function wrapTargetInWebCocoon(targetPart)
 if not targetPart then return end
 local model = targetPart:FindFirstAncestorOfClass("Model")
@@ -1700,7 +1733,6 @@ PhysicsObjects.ShieldModel = shield
 end
 
 -- SYSTEM 7: ULTIMATES & BLUE LIGHTNING POWERS
-
 local function performVenomSmash()
 if not RootPart or not Humanoid or not isCooldownReady("VenomSmash") or State.IsVenomSmashing then return end
 setCooldown("VenomSmash", CONFIG.Ultimates.VenomSmashCooldown)
@@ -1859,7 +1891,6 @@ end)
 end
 
 -- SYSTEM 8: SPIDER-SENSE & DODGE
-
 local function scanSpiderSense()
 if not RootPart then return end
 if not SETTINGS.AutoSpiderSense then
@@ -1911,7 +1942,6 @@ end)
 end
 
 -- SYSTEM 9: WEB WINGS (NO BEAMS)
-
 local function stopWebWings()
 if not State.IsGliding then return end
 State.IsGliding = false
@@ -1954,7 +1984,6 @@ PhysicsObjects.GlideAlignOrientation.CFrame = CFrame.lookAt(RootPart.Position, R
 end
 
 -- SYSTEM 10: JUMP
-
 local function startJumpCharge()
 if not RootPart or not Humanoid then return end
 if State.PointLaunchReady and os.clock() <= State.PointLaunchExpire then
@@ -2002,7 +2031,6 @@ end
 end
 
 -- SYSTEM 11: COMBAT
-
 local function findNearestCombatTarget(maxRange)
 if not RootPart then return nil, nil end
 local origin, camLook, bestM, bestR, bestS = RootPart.Position, Camera.CFrame.LookVector, nil, nil, -math.huge
@@ -2073,7 +2101,6 @@ task.delay(0.18, function() State.IsAttacking = false end)
 end
 
 -- SYSTEM 12: PC HUD & SETTINGS
-
 local ABILITY_DEFINITIONS = {
 { Id = "Swing", Icon = "SWG", Row = 1, Col = 1, Hold = true },
 { Id = "WebZip", Icon = "ZIP", Row = 1, Col = 2, Hold = false },
@@ -2221,7 +2248,7 @@ listHolder.Size = UDim2.new(1, -24, 1, -56); listHolder.Position = UDim2.new(0, 
 local layout = Instance.new("UIListLayout", listHolder); layout.Padding = UDim.new(0, 7); layout.SortOrder = Enum.SortOrder.LayoutOrder
 
 local defs = {
-	{ Key = "ForceR6Mode", Title = "Force R6 Mode", Sub = "Enable R6 upside-down hang & anims" },
+	{ Key = "ForceR6Mode", Title = "Force R6 Mode", Sub = "Enable R6 upside-down hang & 12FPS anims" },
 	{ Key = "BuildingDetection", Title = "Building Detection", Sub = "Snap web swings to real buildings" },
 	{ Key = "SwingFrontFlip", Title = "Front Flip While Swinging", Sub = "360° front flip on swing release" },
 	{ Key = "StrictBuildingOnly", Title = "Strict Building Mode", Sub = "Require buildings to swing" },
@@ -2285,7 +2312,6 @@ end
 end
 
 -- CHARACTER SETUP
-
 local function cleanupCharacterObjects()
 cancelAllStates()
 for _, c in ipairs(Connections) do c:Disconnect() end
@@ -2407,7 +2433,6 @@ table.insert(Connections, Humanoid.Died:Connect(cleanupCharacterObjects))
 end
 
 -- PC INPUT
-
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
 if gameProcessed or UserInputService:GetFocusedTextBox() then return end
 if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -2445,7 +2470,6 @@ elseif kc == CONFIG.Keybinds.WebShield then triggerAbilityInput("WebShield", fal
 end)
 
 -- LOOPS
-
 RunService.Heartbeat:Connect(function(dt)
 if not Character or not RootPart or not Humanoid or Humanoid.Health <= 0 then return end
 State.LastVerticalSpeed = RootPart.AssemblyLinearVelocity.Y
