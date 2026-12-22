@@ -627,6 +627,42 @@ end
 end
 end
 
+-- 8 ключевых кадров цикла свинга в 12 FPS (жёсткий снэп между кадрами, как на скриншотах)
+local R6_SWING_KEYFRAMES = {
+-- 1: Широкий разлёт рук/ног, корпус вперёд, голова задрана
+{ rootPos = Vector3.new(0, 0.35, -0.25), rootAng = Vector3.new(-32, -26, -16), neck = Vector3.new(34, 24, 8),
+reachArm = Vector3.new(-10, -28, 174), offArm = Vector3.new(26, 20, -98),
+leadLeg = Vector3.new(58, 6, 46), trailLeg = Vector3.new(-42, -8, -42) },
+-- 2: Глубокий прогиб корпуса и «стрела» с ногами назад
+{ rootPos = Vector3.new(0, 0.15, -0.45), rootAng = Vector3.new(-58, -14, -10), neck = Vector3.new(48, 12, 4),
+reachArm = Vector3.new(-28, -12, 162), offArm = Vector3.new(10, 8, -62),
+leadLeg = Vector3.new(24, 0, 24), trailLeg = Vector3.new(-66, 0, -26) },
+-- 3: Резкий доворот в сторону активной руки
+{ rootPos = Vector3.new(0, 0.05, -0.35), rootAng = Vector3.new(-68, 16, 18), neck = Vector3.new(54, -16, -8),
+reachArm = Vector3.new(-18, 18, 152), offArm = Vector3.new(-14, -18, -48),
+leadLeg = Vector3.new(-12, -10, 32), trailLeg = Vector3.new(-58, 10, -18) },
+-- 4: Поджатие корпуса в «дугу» (акцент на кадры 4-6)
+{ rootPos = Vector3.new(0, -0.15, -0.15), rootAng = Vector3.new(-52, 24, 22), neck = Vector3.new(42, -20, -6),
+reachArm = Vector3.new(12, 24, 128), offArm = Vector3.new(-28, -14, -36),
+leadLeg = Vector3.new(-48, 8, 18), trailLeg = Vector3.new(-44, -8, 12) },
+-- 5: Почти вертикальный скрученный вис
+{ rootPos = Vector3.new(0, -0.30, 0.05), rootAng = Vector3.new(-26, 18, 14), neck = Vector3.new(24, -14, 0),
+reachArm = Vector3.new(34, 12, 92), offArm = Vector3.new(-24, -6, -24),
+leadLeg = Vector3.new(-74, 14, 8), trailLeg = Vector3.new(-68, -12, 4) },
+-- 6: Плотный «кокон» / группировка в нижней точке
+{ rootPos = Vector3.new(0, -0.35, 0.15), rootAng = Vector3.new(-8, 6, -4), neck = Vector3.new(14, -4, 4),
+reachArm = Vector3.new(42, -8, 54), offArm = Vector3.new(8, -14, -42),
+leadLeg = Vector3.new(-84, 6, -6), trailLeg = Vector3.new(-78, -6, -12) },
+-- 7: Перехват импульса — ноги выстреливают вперёд-вверх
+{ rootPos = Vector3.new(0, 0.10, -0.10), rootAng = Vector3.new(24, -18, -22), neck = Vector3.new(-18, 16, 10),
+reachArm = Vector3.new(18, -22, 118), offArm = Vector3.new(34, 14, -112),
+leadLeg = Vector3.new(-36, -12, 52), trailLeg = Vector3.new(14, 12, -48) },
+-- 8: Полётный «супермен» / вытяжение перед следующим захватом
+{ rootPos = Vector3.new(0, 0.30, -0.30), rootAng = Vector3.new(48, -28, -18), neck = Vector3.new(-32, 22, 6),
+reachArm = Vector3.new(-6, -24, 156), offArm = Vector3.new(22, 18, -138),
+leadLeg = Vector3.new(28, 4, 38), trailLeg = Vector3.new(38, -4, -36) },
+}
+
 local function updateR6Animations(dt)
 if IsR15 or not R6Rig.Initialized or not RootPart or not Humanoid then return end
 
@@ -683,47 +719,80 @@ elseif State.IsAttacking then
 	applyR6PoseStepped(pose, 1.0)
 
 elseif State.IsSwinging then
-	-- Miles Morales Spider-Verse 12FPS swing silhouette with torso/arms leading & legs trailing behind
+	-- 12 FPS ступенчатый цикл свинга по ключевым позам (без сглаживания между кадрами)
 	local handIsRight = (State.ActiveHand == "Right")
-	local toAnchor = State.SwingAnchorPos - RootPart.Position
-	local ropeDir = safeUnit(toAnchor, Vector3.yAxis)
-	local velDir = safeUnit(vel, RootPart.CFrame.LookVector)
-	local diveFactor = clamp(-velDir.Y, 0, 1)
-	local climbFactor = clamp(velDir.Y, 0, 1)
-	local speedNorm = clamp(speed / 95, 0.2, 1.2)
+	local flipSign = handIsRight and 1 or -1
+	local speedNorm = clamp(speed / 92, 0.45, 1.25)
 
-	-- Follow-through drag on the legs (lags behind torso/arms on dives, whips forward on upswings)
-	local targetDrag = (diveFactor * 1.0 - climbFactor * 0.45) * speedNorm
-	R6Rig.LegDrag = lerp(R6Rig.LegDrag, targetDrag, clamp(stepDt * 6.5, 0, 1))
+	local cycleRate = clamp(7.5 + speed * 0.06, 8.0, 14.0)
+	local frameIdx = (math.floor(t * cycleRate) % #R6_SWING_KEYFRAMES) + 1
+	local kf = R6_SWING_KEYFRAMES[frameIdx]
 
-	local whipBeat = math.sin(t * 11.5)
-	local accent = (whipBeat > 0.35) and 1 or ((whipBeat < -0.35) and -1 or 0)
-
-	-- Torso & head surge forward along the arc
-	local torsoPitch = -clamp(24 + diveFactor * 36 * speedNorm - climbFactor * 14, 10, 62)
-	pose.Root = CFrame.new(0, 0.22 * speedNorm, -0.22 * diveFactor) * CFrame.Angles(
-		math.rad(torsoPitch),
-		math.rad((handIsRight and -24 or 24) + accent * 6),
-		math.rad((handIsRight and -14 or 14) + accent * 7)
+	local rootOffset = Vector3.new(
+		kf.rootPos.X * flipSign,
+		kf.rootPos.Y * speedNorm,
+		kf.rootPos.Z * speedNorm
 	)
-	pose.Neck = CFrame.Angles(math.rad(28 + diveFactor * 14), math.rad(handIsRight and 22 or -22), math.rad(accent * 5))
+	pose.Root = CFrame.new(rootOffset) * CFrame.Angles(
+		math.rad(kf.rootAng.X),
+		math.rad(kf.rootAng.Y * flipSign),
+		math.rad(kf.rootAng.Z * flipSign)
+	)
+	pose.Neck = CFrame.Angles(
+		math.rad(kf.neck.X),
+		math.rad(kf.neck.Y * flipSign),
+		math.rad(kf.neck.Z * flipSign)
+	)
 
-	-- Legs trail behind (negative/trailing rotation in R6 Motor6D space) then snap forward on climb
-	local legTrailDeg = -clamp(18 + R6Rig.LegDrag * 58, -12, 74)
-	local legSplitDeg = (18 + accent * 12) * speedNorm
+	local reachCFrame = CFrame.Angles(
+		math.rad(kf.reachArm.X),
+		math.rad(kf.reachArm.Y * flipSign),
+		math.rad(kf.reachArm.Z * flipSign)
+	)
+	local offCFrame = CFrame.Angles(
+		math.rad(kf.offArm.X),
+		math.rad(kf.offArm.Y * flipSign),
+		math.rad(kf.offArm.Z * flipSign)
+	)
+	local leadLegCFrame = CFrame.Angles(
+		math.rad(kf.leadLeg.X),
+		math.rad(kf.leadLeg.Y * flipSign),
+		math.rad(kf.leadLeg.Z * flipSign)
+	)
+	local trailLegCFrame = CFrame.Angles(
+		math.rad(kf.trailLeg.X),
+		math.rad(kf.trailLeg.Y * flipSign),
+		math.rad(kf.trailLeg.Z * flipSign)
+	)
 
 	if handIsRight then
-		pose.RSh  = CFrame.Angles(math.rad(-16 - diveFactor * 12), math.rad(-18), math.rad(168))
-		pose.LSh  = CFrame.Angles(math.rad(24 + diveFactor * 18), math.rad(26), math.rad(-62 - accent * 16))
-		pose.RHip = CFrame.Angles(math.rad(legTrailDeg - legSplitDeg * 0.35), 0, math.rad(34 + accent * 10))
-		pose.LHip = CFrame.Angles(math.rad(legTrailDeg * 0.82 + legSplitDeg * 0.45), 0, math.rad(-26 + accent * 8))
+		pose.RSh  = reachCFrame
+		pose.LSh  = offCFrame
+		pose.RHip = leadLegCFrame
+		pose.LHip = trailLegCFrame
 	else
-		pose.LSh  = CFrame.Angles(math.rad(-16 - diveFactor * 12), math.rad(18), math.rad(-168))
-		pose.RSh  = CFrame.Angles(math.rad(24 + diveFactor * 18), math.rad(-26), math.rad(62 + accent * 16))
-		pose.LHip = CFrame.Angles(math.rad(legTrailDeg - legSplitDeg * 0.35), 0, math.rad(-34 - accent * 10))
-		pose.RHip = CFrame.Angles(math.rad(legTrailDeg * 0.82 + legSplitDeg * 0.45), 0, math.rad(26 - accent * 8))
+		pose.LSh  = CFrame.Angles(
+			math.rad(kf.reachArm.X),
+			math.rad(-kf.reachArm.Y * flipSign),
+			math.rad(-kf.reachArm.Z * flipSign)
+		)
+		pose.RSh  = CFrame.Angles(
+			math.rad(kf.offArm.X),
+			math.rad(-kf.offArm.Y * flipSign),
+			math.rad(-kf.offArm.Z * flipSign)
+		)
+		pose.LHip = CFrame.Angles(
+			math.rad(kf.leadLeg.X),
+			math.rad(-kf.leadLeg.Y * flipSign),
+			math.rad(-kf.leadLeg.Z * flipSign)
+		)
+		pose.RHip = CFrame.Angles(
+			math.rad(kf.trailLeg.X),
+			math.rad(-kf.trailLeg.Y * flipSign),
+			math.rad(-kf.trailLeg.Z * flipSign)
+		)
 	end
-	applyR6PoseStepped(pose, snap)
+	applyR6PoseStepped(pose, 1.0)
 
 elseif State.IsCrawling then
 	local moving = Humanoid.MoveDirection.Magnitude > 0.1 or getWorldMoveDirection().Magnitude > 0.1
