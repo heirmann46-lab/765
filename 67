@@ -554,6 +554,14 @@ local t = AnimTracks[name]
 if t and t.IsPlaying then t:Stop(fade or 0.2) end
 end
 
+local function stopDefaultAnimatorTracks(hum)
+local animator = hum and hum:FindFirstChildOfClass("Animator")
+if not animator then return end
+for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+track:Stop(0)
+end
+end
+
 local function playLandingAnimation()
 local t = AnimTracks.Landing
 if not t then return end
@@ -631,16 +639,6 @@ end
 end
 end
 
--- Точная 9-кадровая раскадровка по картинкам (без «супермена» и без прокрутки):
--- 1 (872646): резкий разлёт рук/ног назад в стороны, корпус выгнут
--- 2 (872666): руки тянутся назад, корпус в дугу
--- 3 (872681): сведение траектории назад
--- 4 (872687): поджим ног и спины назад
--- 5 (8726a2): дуга назад-вниз
--- 6 (8726a8): глубокая дуга
--- 7 (8726c3): плотный кокон / скрутка
--- 8 (8726de): вылет вперёд в горизонталь
--- 9 (8726e4): жёсткий хват вперёд
 local R6_SWING_FRAMES = {
 { rootPos = Vector3.new(0, 0.22, -0.15), rootAng = Vector3.new(-36, -18, -12), neck = Vector3.new(38, 18, 6),
 rSh = Vector3.new(-14, -22, 168), lSh = Vector3.new(18, 16, -118),
@@ -683,6 +681,10 @@ rHip = Vector3.new(46, 8, 52), lHip = Vector3.new(-48, -10, -48) },
 
 local function updateR6Animations(dt)
 if IsR15 or not R6Rig.Initialized or not RootPart or not Humanoid then return end
+
+if State.IsSwinging then
+	stopDefaultAnimatorTracks(Humanoid)
+end
 
 local fps = CONFIG.Animations.R6FPS or 12
 local frameInterval = 1 / fps
@@ -736,7 +738,6 @@ elseif State.IsAttacking then
 	applyR6PoseStepped(pose, 1.0)
 
 elseif State.IsSwinging then
-	-- Ровно 12 FPS шаг по кадрам 1..9 (туда-обратно по дуге без «супермена»-прокрутки)
 	local nFrames = #R6_SWING_FRAMES
 	R6Rig.SwingFrame += R6Rig.SwingDir
 	if R6Rig.SwingFrame >= nFrames then
@@ -828,9 +829,8 @@ else
 end
 
 if wasR15 ~= IsR15 and State.IsHanging then
-	local wasHanging = true
 	stopWebHang()
-	if wasHanging then toggleWebHang() end
+	toggleWebHang()
 end
 
 
@@ -1191,6 +1191,10 @@ if PhysicsObjects.SwingVisualLine then PhysicsObjects.SwingVisualLine:Destroy();
 if PhysicsObjects.SpeedTrailRight then PhysicsObjects.SpeedTrailRight.Enabled = false end
 if PhysicsObjects.SpeedTrailLeft then PhysicsObjects.SpeedTrailLeft.Enabled = false end
 
+if not IsR15 then
+	restoreR6Joints()
+end
+
 if RootPart and Humanoid then
 	makeCharacterUpright()
 	if applyVault then
@@ -1225,6 +1229,10 @@ State.CanDoubleJump = true; State.HasDoubleJumped = false; State.AirZipCount = 0
 R6Rig.SwingFrame = 1
 R6Rig.SwingDir = 1
 R6Rig.StepAccum = 0
+if not IsR15 then
+	if not R6Rig.Initialized then setupR6Joints(Character) end
+	stopDefaultAnimatorTracks(Humanoid)
+end
 
 State.ActiveHand = (State.ActiveHand == "Right") and "Left" or "Right"
 local wristAtt = (State.ActiveHand == "Right") and PhysicsObjects.RightWristAttachment or PhysicsObjects.LeftWristAttachment
