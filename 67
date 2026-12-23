@@ -1,5 +1,5 @@
 --[[
-	PROJECT SPIDER-MAN — PC ONLY EDITION (R6 PROCEDURAL + ANIMATOR, NO BEAM)
+	PROJECT SPIDER-MAN — PC ONLY EDITION (FULL HUD + R6 LOCKED PROCEDURAL + ANIMATOR, NO BEAM)
 	LOCATION : StarterPlayer -> StarterPlayerScripts -> SpiderManSystem
 ]]
 
@@ -206,8 +206,10 @@ local function makeCharacterUpright()
 end
 
 ------------------------------------------------------------------------------------------------
--- R6 PROCEDURAL ANIMATIONS + ANIMATE INTERCEPT
+-- R6 PROCEDURAL ANIMATIONS + LOCKED RENDER STEP
 ------------------------------------------------------------------------------------------------
+local BIND_NAME = "SpiderR6TransformLock"
+
 local R6ProceduralAnims = {
 	Joints = {},
 	AnimateScript = nil,
@@ -215,6 +217,7 @@ local R6ProceduralAnims = {
 	ActiveMode = nil,
 	Phase = 0,
 	HoldTimer = 0,
+	Bound = false,
 }
 
 local R6_JOINT_NAMES = { "Neck", "RootJoint", "Right Shoulder", "Left Shoulder", "Right Hip", "Left Hip" }
@@ -230,19 +233,36 @@ function R6ProceduralAnims:Bind(char)
 		local j = char:FindFirstChild(name, true)
 		if j and j:IsA("Motor6D") then self.Joints[name] = j end
 	end
+	if not self.Bound then
+		self.Bound = true
+		pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
+		RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Character.Value + 1, function(dt)
+			self:Step(dt, State, RootPart)
+		end)
+	end
+end
+
+function R6ProceduralAnims:Unbind()
+	self:Reset()
+	self.Bound = false
+	pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
 end
 
 function R6ProceduralAnims:SetAnimateSuppressed(suppressed)
-	if not self.AnimateScript then return end
-	if suppressed and not self.AnimateDisabled then
-		self.AnimateDisabled = true
-		pcall(function() self.AnimateScript.Disabled = true end)
-		if Humanoid and Animator then
-			for _, tr in ipairs(Animator:GetPlayingAnimationTracks()) do
-				if tr.Priority ~= Enum.AnimationPriority.Action4 then tr:Stop(0.08) end
+	if suppressed then
+		if self.AnimateScript and not self.AnimateDisabled then
+			self.AnimateDisabled = true
+			pcall(function() self.AnimateScript.Disabled = true end)
+		end
+		if Humanoid then
+			local anim = Humanoid:FindFirstChildOfClass("Animator")
+			if anim then
+				for _, tr in ipairs(anim:GetPlayingAnimationTracks()) do
+					if tr.Priority ~= Enum.AnimationPriority.Action4 then tr:Stop(0) end
+				end
 			end
 		end
-	elseif not suppressed and self.AnimateDisabled then
+	elseif self.AnimateScript and self.AnimateDisabled then
 		self.AnimateDisabled = false
 		pcall(function() self.AnimateScript.Disabled = false end)
 	end
@@ -258,14 +278,8 @@ function R6ProceduralAnims:Reset()
 end
 
 function R6ProceduralAnims:SetMode(mode, duration)
-	if not mode then
-		self:Reset()
-		return
-	end
-	if self.ActiveMode ~= mode then
-		self.ActiveMode = mode
-		self.Phase = 0
-	end
+	if not mode then self:Reset(); return end
+	if self.ActiveMode ~= mode then self.ActiveMode = mode; self.Phase = 0 end
 	self.HoldTimer = duration or 0
 	self:SetAnimateSuppressed(true)
 end
@@ -274,7 +288,7 @@ function R6ProceduralAnims:Step(dt, state, rootPart)
 	if IsR15 or not rootPart then return end
 	if self.HoldTimer > 0 then
 		self.HoldTimer -= dt
-		if self.HoldTimer <= 0 and not state.IsSwinging and not state.IsCrawling and not state.IsHanging and not state.IsFlipping then
+		if self.HoldTimer <= 0 and not state.IsSwinging and not state.IsCrawling and not state.IsHanging and not state.IsFlipping and not state.IsVenomSmashing then
 			self:Reset()
 			return
 		end
@@ -285,7 +299,7 @@ function R6ProceduralAnims:Step(dt, state, rootPart)
 	if not j["RootJoint"] then return end
 
 	self.Phase += dt * (self.ActiveMode == "WebSwing" and 5.6 or 7.8)
-	local blend = clamp(dt * 16, 0, 1)
+	local blend = clamp(dt * 18, 0, 1)
 
 	local rootCF, neckCF, rArmCF, lArmCF, rLegCF, lLegCF =
 		CFrame.identity, CFrame.identity, CFrame.identity, CFrame.identity, CFrame.identity, CFrame.identity
@@ -297,20 +311,22 @@ function R6ProceduralAnims:Step(dt, state, rootPart)
 		local pitch = clamp(-vel.Y * 0.008 - 0.36 - ropeUp * 0.14, -0.78, 0.22)
 		local wave = math.sin(self.Phase)
 		local leadRight = (state.ActiveHand == "Right")
+		local anchorAim = clamp(ropeUp * 26, -15, 32)
 
 		rootCF = CFrame.Angles(pitch, wave * 0.13, -wave * 0.07)
 		neckCF = CFrame.Angles(-pitch * 0.55, 0, 0)
 
 		if leadRight then
-			rArmCF = CFrame.Angles(math.rad(-148), 0, math.rad(-10))
+			rArmCF = CFrame.Angles(math.rad(-148 - anchorAim), 0, math.rad(-10))
 			lArmCF = CFrame.Angles(math.rad(22 + wave * 16), 0, math.rad(12))
 		else
-			lArmCF = CFrame.Angles(math.rad(-148), 0, math.rad(10))
+			lArmCF = CFrame.Angles(math.rad(-148 - anchorAim), 0, math.rad(10))
 			rArmCF = CFrame.Angles(math.rad(22 - wave * 16), 0, math.rad(-12))
 		end
 
-		rLegCF = CFrame.Angles(math.rad(-24 + wave * 14), 0, math.rad(-2))
-		lLegCF = CFrame.Angles(math.rad(-24 - wave * 14), 0, math.rad(2))
+		local legTail = clamp(-vel.Y * 0.004, -0.25, 0.25)
+		rLegCF = CFrame.Angles(math.rad(-24 + wave * 14) + legTail, 0, math.rad(-2))
+		lLegCF = CFrame.Angles(math.rad(-24 - wave * 14) + legTail, 0, math.rad(2))
 	elseif self.ActiveMode == "WallCrawl" then
 		local s, c = math.sin(self.Phase), math.cos(self.Phase)
 		rArmCF = CFrame.Angles(math.rad(-68 + s * 44), 0, 0)
@@ -344,6 +360,12 @@ function R6ProceduralAnims:Step(dt, state, rootPart)
 		lArmCF = CFrame.Angles(math.rad(20), 0, math.rad(10))
 		rLegCF = CFrame.Angles(math.rad(-32), 0, 0)
 		lLegCF = CFrame.Angles(math.rad(-16), 0, 0)
+	elseif self.ActiveMode == "VenomSmash" then
+		rootCF = CFrame.Angles(math.rad(24), 0, 0)
+		rArmCF = CFrame.Angles(math.rad(-135), 0, math.rad(-22))
+		lArmCF = CFrame.Angles(math.rad(-135), 0, math.rad(22))
+		rLegCF = CFrame.Angles(math.rad(-38), 0, math.rad(-12))
+		lLegCF = CFrame.Angles(math.rad(-22), 0, math.rad(12))
 	end
 
 	local targets = {
@@ -550,7 +572,7 @@ local function playLandingAnimation()
 end
 
 ------------------------------------------------------------------------------------------------
--- CORE SYSTEMS (SWING, CRAWL, HANG, ZIP, SLING, GADGETS, ULTS, SENSE, WINGS, JUMP, COMBAT)
+-- SYSTEMS
 ------------------------------------------------------------------------------------------------
 local function stopBodyFlip()
 	State.IsFlipping = false
@@ -696,10 +718,11 @@ local function updateSwingPhysics(dt)
 	local fwd = (velFlat.Magnitude > 5) and velFlat.Unit or desired
 	local tangent = safeUnit(fwd - ropeDir * fwd:Dot(ropeDir), desired)
 	local mass = getCharacterMass()
-	local force = tangent * CONFIG.Swing.TangentialDriveForce
+	local surgeMult = State.IsSurgeActive and CONFIG.Ultimates.SurgeSpeedMultiplier or 1.0
+	local force = tangent * (CONFIG.Swing.TangentialDriveForce * surgeMult)
 	if vel.Y < 0 then force += Vector3.new(0, -Workspace.Gravity * (CONFIG.Swing.GravityMultiplierDownswing - 1) * mass, 0) end
 	if moveInput.Magnitude > 0.05 then force += safeUnit(desired - ropeDir * desired:Dot(ropeDir), tangent) * CONFIG.Swing.OmnidirectionalSteerForce end
-	if vel.Magnitude > CONFIG.Swing.MaxTerminalSwingSpeed then RootPart.AssemblyLinearVelocity = vel.Unit * CONFIG.Swing.MaxTerminalSwingSpeed end
+	if vel.Magnitude > CONFIG.Swing.MaxTerminalSwingSpeed * surgeMult then RootPart.AssemblyLinearVelocity = vel.Unit * (CONFIG.Swing.MaxTerminalSwingSpeed * surgeMult) end
 	PhysicsObjects.SwingVectorForce.Force = force
 
 	local lookDir = (vel.Magnitude > 6) and vel.Unit or tangent
@@ -780,7 +803,7 @@ local function toggleWebHang()
 	playWebSound(0.95); playAnim("WebHang", 0.2, 1)
 end
 
-local function updateWebHangPhysics(dt)
+local function updateWebHangPhysics(_)
 	if not State.IsHanging or not RootPart then return end
 	local _, r = getRawInputAxes()
 	local ropeDir = safeUnit(State.HangAnchorPos - RootPart.Position, Vector3.yAxis)
@@ -804,22 +827,321 @@ local function performWebZip()
 	end)
 end
 
+local function cleanupSlingshotVisuals()
+	for _, k in ipairs({ "SlingshotLeftLine", "SlingshotRightLine", "SlingshotLeftPart", "SlingshotRightPart" }) do
+		if PhysicsObjects[k] then PhysicsObjects[k]:Destroy(); PhysicsObjects[k] = nil end
+	end
+end
+
+local function startSlingshotCharge()
+	if not RootPart or State.IsChargingSling then return end
+	stopSwing(false); stopCrawl(); stopWebHang(); State.IsChargingSling = true; State.SlingChargeStart = os.clock(); playWebSound(0.88)
+end
+
+local function releaseSlingshot()
+	if not State.IsChargingSling then return end
+	State.IsChargingSling = false; cleanupSlingshotVisuals()
+	local alpha = clamp((os.clock() - State.SlingChargeStart) / CONFIG.Slingshot.MaxChargeTime, 0, 1)
+	if not RootPart or not Humanoid then return end
+	local dir = safeUnit(Camera.CFrame.LookVector + Vector3.new(0, 0.25, 0), Vector3.new(0, 0.3, -1))
+	Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	RootPart.AssemblyLinearVelocity = dir * lerp(CONFIG.Slingshot.MinLaunchSpeed, CONFIG.Slingshot.MaxLaunchSpeed, alpha) + Vector3.new(0, CONFIG.Slingshot.UpwardLift * alpha, 0)
+	playWhooshSound(0.92); addCameraShake(0.65); performBodyFlip("Front")
+end
+
+local function fireWebProjectile()
+	if not RootPart or not consumeFluid(CONFIG.Gadgets.WebShotCost) then return end
+	local wristAtt = (State.ActiveHand == "Right") and PhysicsObjects.RightWristAttachment or PhysicsObjects.LeftWristAttachment
+	local startPos = wristAtt and wristAtt.WorldPosition or RootPart.Position
+	local dir = Camera.CFrame.LookVector
+	spawnWebNozzleFlash(wristAtt); playWebSound(1.25)
+	local hit = Workspace:Raycast(startPos, dir * CONFIG.Gadgets.WebShotRange, getRayParams())
+	if hit then
+		spawnAnchorWebSplat(hit.Position, hit.Normal, true); playImpactSound(1.2)
+		if hit.Instance and not hit.Instance.Anchored then hit.Instance:ApplyImpulse(dir * CONFIG.Gadgets.WebShotImpulse * hit.Instance:GetMass()) end
+	end
+end
+
+local function performWebPull()
+	if not RootPart or not consumeFluid(CONFIG.Gadgets.WebPullCost) then return end
+	local hit = Workspace:Raycast(RootPart.Position, Camera.CFrame.LookVector * CONFIG.Gadgets.WebPullRange, getRayParams())
+	if not hit then return end
+	spawnTemporaryWebRope(PhysicsObjects.RightWristAttachment or PhysicsObjects.RootAttachment, hit.Position, 0.28, 0.14); playWebSound(0.95)
+	if hit.Instance and not hit.Instance.Anchored then hit.Instance.AssemblyLinearVelocity = safeUnit(RootPart.Position - hit.Position, Vector3.yAxis) * CONFIG.Gadgets.WebPullForce
+	else RootPart.AssemblyLinearVelocity = safeUnit(hit.Position - RootPart.Position, Vector3.yAxis) * CONFIG.Gadgets.WebPullForce + Vector3.new(0, 22, 0) end
+end
+
+local function throwWebBomb()
+	if not RootPart or not consumeFluid(CONFIG.Gadgets.WebBombCost) then return end
+	playWebSound(0.85)
+	local pos = RootPart.Position + Camera.CFrame.LookVector * 12
+	spawnShockwaveRing(pos, Vector3.yAxis, 2, CONFIG.Gadgets.WebBombRadius * 2, 0.45, CONFIG.Visuals.WebColor)
+	for _, p in ipairs(Workspace:GetPartBoundsInRadius(pos, CONFIG.Gadgets.WebBombRadius)) do
+		if not p:IsDescendantOf(Character) and not p.Anchored then p.AssemblyLinearVelocity = safeUnit(p.Position - pos + Vector3.new(0, 4, 0), Vector3.yAxis) * CONFIG.Gadgets.WebBombForce end
+	end
+end
+
+local function toggleWebShield(enable)
+	if enable == nil then enable = not State.IsShielding end
+	if not enable then State.IsShielding = false; if PhysicsObjects.ShieldModel then PhysicsObjects.ShieldModel:Destroy(); PhysicsObjects.ShieldModel = nil end; return end
+	if not RootPart or State.WebFluid < 10 then return end
+	State.IsShielding = true
+	local shield = Instance.new("Part"); shield.Size = Vector3.new(6.2, 6.2, 0.35); shield.Material = Enum.Material.ForceField; shield.Color = CONFIG.Visuals.WebGlowColor; shield.CanCollide = false; shield.Massless = true; shield.Parent = ensureVFXFolder()
+	local w = Instance.new("Weld", shield); w.Part0 = RootPart; w.Part1 = shield; w.C0 = CFrame.new(0, 0.5, -3.2)
+	PhysicsObjects.ShieldModel = shield
+end
+
+local function performVenomSmash()
+	if not RootPart or not Humanoid or not isCooldownReady("VenomSmash") or State.IsVenomSmashing then return end
+	setCooldown("VenomSmash", CONFIG.Ultimates.VenomSmashCooldown); stopSwing(false); stopCrawl(); stopWebHang()
+	State.IsVenomSmashing = true; playAnim("VenomSmash", 0.05, 1.0); playWhooshSound(0.85)
+	RootPart.AssemblyLinearVelocity = Vector3.new(0, 52, 0) + Camera.CFrame.LookVector * 28
+	task.wait(0.22)
+	if RootPart then RootPart.AssemblyLinearVelocity = Vector3.new(0, -145, 0) end
+	local t0 = os.clock()
+	while RootPart and not isGrounded() and (os.clock() - t0) < 1.8 do RunService.Heartbeat:Wait() end
+	State.IsVenomSmashing = false
+	if not RootPart then return end
+	local impactPos = RootPart.Position - Vector3.new(0, 2.5, 0)
+	playImpactSound(0.85); addCameraShake(1.1); playLandingAnimation()
+	spawnShockwaveRing(impactPos, Vector3.yAxis, 3, CONFIG.Ultimates.VenomSmashRadius * 2.1, 0.55, CONFIG.Visuals.LightningColor)
+	for i = 1, 14 do
+		local a = (i / 14) * math.pi * 2
+		spawnLightningArc(impactPos, impactPos + Vector3.new(math.cos(a) * CONFIG.Ultimates.VenomSmashRadius, math.random(2, 10), math.sin(a) * CONFIG.Ultimates.VenomSmashRadius), CONFIG.Visuals.LightningColor, 0.32, 0.45)
+	end
+end
+
+local function performLightningPunch()
+	if not RootPart or not isCooldownReady("LightningPunch") then return end
+	setCooldown("LightningPunch", CONFIG.Ultimates.LightningPunchCooldown)
+	local fwd = safeUnit(Vector3.new(Camera.CFrame.LookVector.X, 0, Camera.CFrame.LookVector.Z), RootPart.CFrame.LookVector)
+	RootPart.AssemblyLinearVelocity = fwd * 95 + Vector3.new(0, 12, 0); playImpactSound(0.75); addCameraShake(1.25)
+	spawnShockwaveRing(RootPart.Position + fwd * 6.5, fwd, 2, CONFIG.Ultimates.LightningPunchRadius * 1.4, 0.42, CONFIG.Visuals.LightningColor)
+end
+
+local function performChainLightning()
+	if not RootPart or not isCooldownReady("ChainLightning") then return end
+	setCooldown("ChainLightning", CONFIG.Ultimates.ChainLightningCooldown); playImpactSound(1.15)
+	spawnLightningArc(RootPart.Position, RootPart.Position + Camera.CFrame.LookVector * 42, CONFIG.Visuals.LightningColor, 0.34, 0.28)
+end
+
+local function performWebBlossom()
+	if not RootPart or not isCooldownReady("WebBlossom") then return end
+	setCooldown("WebBlossom", CONFIG.Ultimates.WebBlossomCooldown); performBodyFlip("Corkscrew")
+	spawnShockwaveRing(RootPart.Position, Vector3.yAxis, 2, CONFIG.Ultimates.WebBlossomRadius, 0.6, CONFIG.Visuals.WebColor)
+end
+
+local function activateSurgeMode()
+	if not Character or not RootPart or State.IsSurgeActive or not isCooldownReady("SurgeMode") then return end
+	setCooldown("SurgeMode", CONFIG.Ultimates.SurgeCooldown); State.IsSurgeActive = true; State.WebFluid = CONFIG.Gadgets.MaxWebFluid
+	local hl = Instance.new("Highlight", Character); hl.FillColor = CONFIG.Visuals.PrimaryColor; hl.OutlineColor = CONFIG.Visuals.LightningColor; hl.FillTransparency = 0.65
+	PhysicsObjects.SurgeHighlight = hl
+	task.delay(CONFIG.Ultimates.SurgeDuration, function() State.IsSurgeActive = false; if PhysicsObjects.SurgeHighlight then PhysicsObjects.SurgeHighlight:Destroy(); PhysicsObjects.SurgeHighlight = nil end end)
+end
+
+local function scanSpiderSense()
+	if not RootPart or not SETTINGS.AutoSpiderSense then State.DangerDetected = false; if UI.SpiderSenseGui then UI.SpiderSenseGui.Visible = false end; return end
+	local danger = false
+	for _, p in ipairs(Workspace:GetPartBoundsInRadius(RootPart.Position, CONFIG.SpiderSense.ScanRadius)) do
+		if not p:IsDescendantOf(Character) and not p.Anchored and p.AssemblyLinearVelocity.Magnitude >= CONFIG.SpiderSense.ProjectileSpeedThresh then danger = true; break end
+	end
+	State.DangerDetected = danger; if UI.SpiderSenseGui then UI.SpiderSenseGui.Visible = danger end
+end
+
+local function performSpiderSenseDodge()
+	if not RootPart or not isCooldownReady("Dodge") then return end
+	setCooldown("Dodge", CONFIG.SpiderSense.DodgeCooldown); performBodyFlip("Front")
+	local dir = getWorldMoveDirection(); if dir.Magnitude < 0.05 then dir = -safeUnit(Vector3.new(Camera.CFrame.LookVector.X, 0, Camera.CFrame.LookVector.Z), Vector3.zAxis) end
+	RootPart.AssemblyLinearVelocity = dir * CONFIG.SpiderSense.DodgeSpeed + Vector3.new(0, 14, 0)
+end
+
+local function stopWebWings()
+	State.IsGliding = false
+	if PhysicsObjects.GlideLinearVelocity then PhysicsObjects.GlideLinearVelocity.Enabled = false end
+	if PhysicsObjects.GlideAlignOrientation then PhysicsObjects.GlideAlignOrientation.Enabled = false end
+	makeCharacterUpright()
+end
+
+local function toggleWebWings()
+	if State.IsGliding then stopWebWings(); return end
+	if not RootPart or isGrounded() then return end
+	stopSwing(false); stopCrawl(); stopWebHang(); State.IsGliding = true
+	PhysicsObjects.GlideLinearVelocity.Enabled = true; PhysicsObjects.GlideAlignOrientation.Enabled = true
+end
+
+local function updateWebWingsPhysics(_)
+	if not State.IsGliding or not RootPart then return end
+	if isGrounded() then stopWebWings(); return end
+	local look = Camera.CFrame.LookVector
+	local vel = safeUnit(Vector3.new(look.X, 0, look.Z), Vector3.new(0, 0, -1)) * CONFIG.WebWings.ForwardGlideSpeed + Vector3.new(0, CONFIG.WebWings.DescentRate + clamp(look.Y, -0.75, 0.45) * CONFIG.WebWings.PitchSensitivity, 0)
+	PhysicsObjects.GlideLinearVelocity.VectorVelocity = vel
+	PhysicsObjects.GlideAlignOrientation.CFrame = CFrame.lookAt(RootPart.Position, RootPart.Position + vel.Unit) * CFrame.Angles(math.rad(-68), 0, 0)
+end
+
+local function startJumpCharge()
+	if not RootPart or not Humanoid then return end
+	if State.IsCrawling then local n = State.CrawlNormal; stopCrawl(); RootPart.AssemblyLinearVelocity = n * CONFIG.Crawl.WallJumpAway + Vector3.new(0, CONFIG.Crawl.WallJumpUp, 0); performBodyFlip("Back"); return end
+	if State.IsHanging then stopWebHang(); RootPart.AssemblyLinearVelocity = Vector3.new(0, 46, 0) + Camera.CFrame.LookVector * 26; performBodyFlip("Front"); return end
+	if isGrounded() then State.IsChargingJump = true; State.JumpChargeStart = os.clock() end
+end
+
+local function releaseJumpCharge()
+	if not State.IsChargingJump then return end
+	State.IsChargingJump = false
+	if not RootPart or not Humanoid or not isGrounded() then return end
+	local alpha = clamp((os.clock() - State.JumpChargeStart) / CONFIG.Jump.MaxChargeTime, 0, 1)
+	Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+	RootPart.AssemblyLinearVelocity = Vector3.new(RootPart.AssemblyLinearVelocity.X, lerp(CONFIG.Jump.BaseJumpPower, CONFIG.Jump.MaxChargedJumpPower, alpha), RootPart.AssemblyLinearVelocity.Z)
+end
+
+local function performCombatAttack()
+	if not RootPart or not isCooldownReady("Combat") then return end
+	setCooldown("Combat", CONFIG.Combat.AttackCooldown); playSwooshSound(1.1)
+	local fwd = safeUnit(Vector3.new(Camera.CFrame.LookVector.X, 0, Camera.CFrame.LookVector.Z), RootPart.CFrame.LookVector)
+	for _, p in ipairs(Workspace:GetPartBoundsInRadius(RootPart.Position + fwd * 5.5, CONFIG.Combat.HitRange * 0.65)) do
+		if not p:IsDescendantOf(Character) and not p.Anchored then p.AssemblyLinearVelocity = fwd * CONFIG.Combat.KnockbackForce + Vector3.new(0, 16, 0) end
+	end
+end
+
 local function cancelAllStates()
-	stopSwing(false); stopCrawl(); stopWebHang(); stopBodyFlip(); State.IsWebZipping = false
+	stopSwing(false); stopCrawl(); stopWebHang(); stopWebWings(); stopBodyFlip(); toggleWebShield(false); cleanupSlingshotVisuals()
+	State.IsChargingSling = false; State.IsChargingJump = false; State.IsWebZipping = false; State.IsVenomSmashing = false
 	R6ProceduralAnims:Reset(); makeCharacterUpright()
+end
+
+local function toggleSettingsTab(forceState)
+	if not UI.SettingsPanel then return end
+	State.IsSettingsOpen = (forceState ~= nil) and forceState or (not State.IsSettingsOpen)
+	UI.SettingsPanel.Visible = State.IsSettingsOpen
 end
 
 local function applyRigMode()
 	if not Humanoid or not Character then return end
 	IsR15 = SETTINGS.ForceR6Mode and false or (Humanoid.RigType == Enum.HumanoidRigType.R15)
 	loadCharacterAnimations()
-	if not IsR15 then R6ProceduralAnims:Bind(Character) else R6ProceduralAnims:Reset() end
+	if not IsR15 then R6ProceduralAnims:Bind(Character) else R6ProceduralAnims:Unbind() end
+end
+
+local function triggerAbilityInput(id, isPressed)
+	if id == "Swing" then if isPressed then startSwing() else stopSwing(true) end
+	elseif id == "Crawl" and isPressed then if State.IsCrawling then stopCrawl() else snapAndStartCrawl() end
+	elseif id == "WebZip" and isPressed then performWebZip()
+	elseif id == "Slingshot" then if isPressed then startSlingshotCharge() else releaseSlingshot() end
+	elseif id == "SuperJump" then if isPressed then startJumpCharge() else releaseJumpCharge() end
+	elseif id == "Acrobatics" and isPressed then if State.IsSwinging then stopSwing(true) end; performBodyFlip("Front")
+	elseif id == "WebShoot" and isPressed then fireWebProjectile()
+	elseif id == "WebPull" and isPressed then performWebPull()
+	elseif id == "WebBomb" and isPressed then throwWebBomb()
+	elseif id == "WebShield" then toggleWebShield(isPressed)
+	elseif id == "VenomSmash" and isPressed then performVenomSmash()
+	elseif id == "LightningPunch" and isPressed then performLightningPunch()
+	elseif id == "ChainLightning" and isPressed then performChainLightning()
+	elseif id == "WebBlossom" and isPressed then performWebBlossom()
+	elseif id == "SurgeMode" and isPressed then activateSurgeMode()
+	elseif id == "SpiderSense" and isPressed then performSpiderSenseDodge()
+	elseif id == "WebHang" and isPressed then toggleWebHang()
+	elseif id == "WebWings" and isPressed then toggleWebWings()
+	elseif id == "Combat" and isPressed then performCombatAttack()
+	elseif id == "Settings" and isPressed then toggleSettingsTab()
+	elseif id == "Cancel" and isPressed then cancelAllStates() end
+end
+
+local ABILITY_DEFINITIONS = {
+	{ Id = "Swing", Icon = "SWG", Row = 1, Col = 1, Hold = true }, { Id = "WebZip", Icon = "ZIP", Row = 1, Col = 2 }, { Id = "Slingshot", Icon = "SLG", Row = 1, Col = 3, Hold = true },
+	{ Id = "Crawl", Icon = "CRL", Row = 2, Col = 1 }, { Id = "SuperJump", Icon = "JMP", Row = 2, Col = 2, Hold = true }, { Id = "Acrobatics", Icon = "FLP", Row = 2, Col = 3 },
+	{ Id = "WebShoot", Icon = "SHT", Row = 3, Col = 1 }, { Id = "WebPull", Icon = "PUL", Row = 3, Col = 2 }, { Id = "WebBomb", Icon = "BMB", Row = 3, Col = 3 },
+	{ Id = "VenomSmash", Icon = "VNM", Row = 4, Col = 1, Accent = true }, { Id = "LightningPunch", Icon = "LNP", Row = 4, Col = 2, Accent = true }, { Id = "ChainLightning", Icon = "CHN", Row = 4, Col = 3, Accent = true },
+	{ Id = "WebBlossom", Icon = "BLM", Row = 5, Col = 1 }, { Id = "WebShield", Icon = "SHD", Row = 5, Col = 2, Hold = true }, { Id = "SpiderSense", Icon = "SNS", Row = 5, Col = 3 },
+	{ Id = "WebHang", Icon = "HNG", Row = 6, Col = 1 }, { Id = "WebWings", Icon = "WNG", Row = 6, Col = 2 }, { Id = "Combat", Icon = "CMB", Row = 6, Col = 3 },
+	{ Id = "SurgeMode", Icon = "SRG", Row = 7, Col = 1, Accent = true }, { Id = "Settings", Icon = "SET", Row = 7, Col = 2 }, { Id = "Cancel", Icon = "CNL", Row = 7, Col = 3 },
+}
+
+local function buildHUD()
+	local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+	local existing = playerGui:FindFirstChild("SpiderManHUD"); if existing then existing:Destroy() end
+	local screenGui = Instance.new("ScreenGui"); screenGui.Name = "SpiderManHUD"; screenGui.ResetOnSpawn = false; screenGui.IgnoreGuiInset = true; screenGui.Parent = playerGui
+	UI.ScreenGui = screenGui
+
+	local barFrame = Instance.new("Frame", screenGui); barFrame.Size = UDim2.new(0, 195, 0, 12); barFrame.Position = UDim2.new(0, 24, 1, -34); barFrame.BackgroundColor3 = Color3.fromRGB(16, 20, 30); barFrame.BorderSizePixel = 0
+	Instance.new("UICorner", barFrame).CornerRadius = UDim.new(1, 0)
+	local barFill = Instance.new("Frame", barFrame); barFill.Size = UDim2.new(1, 0, 1, 0); barFill.BackgroundColor3 = CONFIG.Visuals.WebGlowColor; barFill.BorderSizePixel = 0
+	Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0); UI.FluidBarFill = barFill
+
+	local senseRing = Instance.new("Frame", screenGui); senseRing.Size = UDim2.new(0, 260, 0, 260); senseRing.Position = UDim2.new(0.5, -130, 0.5, -130); senseRing.BackgroundTransparency = 1; senseRing.Visible = false
+	Instance.new("UICorner", senseRing).CornerRadius = UDim.new(1, 0)
+	local sStroke = Instance.new("UIStroke", senseRing); sStroke.Color = CONFIG.Visuals.SenseColor; sStroke.Thickness = 4; UI.SpiderSenseGui = senseRing
+
+	local btnSize, gap, cols, rows = 46, 8, 3, 7
+	local totalW, totalH = cols * btnSize + (cols - 1) * gap, rows * btnSize + (rows - 1) * gap
+	local gridHolder = Instance.new("Frame", screenGui); gridHolder.Size = UDim2.new(0, totalW, 0, totalH); gridHolder.Position = UDim2.new(1, -(totalW + 18), 1, -(totalH + 22)); gridHolder.BackgroundTransparency = 1
+
+	for _, def in ipairs(ABILITY_DEFINITIONS) do
+		local btn = Instance.new("TextButton", gridHolder)
+		btn.Size = UDim2.new(0, btnSize, 0, btnSize); btn.Position = UDim2.new(0, (def.Col - 1) * (btnSize + gap), 0, (def.Row - 1) * (btnSize + gap))
+		btn.BackgroundColor3 = Color3.fromRGB(16, 22, 34); btn.Text = def.Icon; btn.TextSize = 13; btn.Font = Enum.Font.GothamBold; btn.TextColor3 = Color3.fromRGB(255, 255, 255); btn.AutoButtonColor = false
+		Instance.new("UICorner", btn).CornerRadius = UDim.new(1, 0)
+		local stroke = Instance.new("UIStroke", btn); stroke.Color = def.Accent and CONFIG.Visuals.LightningColor or CONFIG.Visuals.PrimaryColor; stroke.Thickness = 2
+		btn.InputBegan:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.MouseButton1 then triggerAbilityInput(def.Id, true) end end)
+		btn.InputEnded:Connect(function(inp) if inp.UserInputType == Enum.UserInputType.MouseButton1 and def.Hold then triggerAbilityInput(def.Id, false) end end)
+		UI.Buttons[def.Id] = { Button = btn, Stroke = stroke, Accent = def.Accent }
+	end
+
+	local panel = Instance.new("Frame", screenGui); panel.Size = UDim2.new(0, 340, 0, 395); panel.Position = UDim2.new(1, -(totalW + 372), 1, -417); panel.BackgroundColor3 = Color3.fromRGB(12, 16, 26); panel.Visible = false
+	Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 16); UI.SettingsPanel = panel
+	local list = Instance.new("Frame", panel); list.Size = UDim2.new(1, -24, 1, -24); list.Position = UDim2.new(0, 12, 0, 12); list.BackgroundTransparency = 1
+	local layout = Instance.new("UIListLayout", list); layout.Padding = UDim.new(0, 7)
+
+	for i, sDef in ipairs({
+		{ Key = "ForceR6Mode", Title = "Force R6 Mode" },
+		{ Key = "BuildingDetection", Title = "Building Detection" },
+		{ Key = "SwingFrontFlip", Title = "Front Flip While Swinging" },
+		{ Key = "StrictBuildingOnly", Title = "Strict Building Mode" },
+		{ Key = "WebTargetReticle", Title = "Building Target Reticle" },
+		{ Key = "DynamicCameraFX", Title = "Dynamic Camera FX" },
+		{ Key = "AutoSpiderSense", Title = "Auto Spider-Sense" },
+	}) do
+		local row = Instance.new("Frame", list); row.LayoutOrder = i; row.Size = UDim2.new(1, 0, 0, 42); row.BackgroundColor3 = Color3.fromRGB(20, 26, 40)
+		Instance.new("UICorner", row).CornerRadius = UDim.new(0, 10)
+		local lbl = Instance.new("TextLabel", row); lbl.Size = UDim2.new(1, -76, 1, 0); lbl.Position = UDim2.new(0, 12, 0, 0); lbl.BackgroundTransparency = 1; lbl.Text = sDef.Title; lbl.TextColor3 = Color3.fromRGB(245, 248, 255); lbl.Font = Enum.Font.GothamBold; lbl.TextSize = 13; lbl.TextXAlignment = Enum.TextXAlignment.Left
+		local tb = Instance.new("TextButton", row); tb.Size = UDim2.new(0, 50, 0, 26); tb.Position = UDim2.new(1, -60, 0.5, -13); tb.BackgroundColor3 = SETTINGS[sDef.Key] and CONFIG.Visuals.PrimaryColor or Color3.fromRGB(52, 60, 78); tb.Text = SETTINGS[sDef.Key] and "ON" or "OFF"; tb.TextColor3 = Color3.fromRGB(255, 255, 255); tb.Font = Enum.Font.GothamBold; tb.TextSize = 11
+		Instance.new("UICorner", tb).CornerRadius = UDim.new(1, 0)
+		tb.Activated:Connect(function()
+			SETTINGS[sDef.Key] = not SETTINGS[sDef.Key]
+			tb.BackgroundColor3 = SETTINGS[sDef.Key] and CONFIG.Visuals.PrimaryColor or Color3.fromRGB(52, 60, 78)
+			tb.Text = SETTINGS[sDef.Key] and "ON" or "OFF"
+			if sDef.Key == "ForceR6Mode" then applyRigMode() end
+		end)
+	end
+end
+
+local function updateHUDVisuals(dt)
+	if UI.FluidBarFill then
+		UI.FluidBarFill.Size = UI.FluidBarFill.Size:Lerp(UDim2.new(clamp(State.WebFluid / CONFIG.Gadgets.MaxWebFluid, 0, 1), 0, 1, 0), clamp(dt * 12, 0, 1))
+		UI.FluidBarFill.BackgroundColor3 = State.IsSurgeActive and CONFIG.Visuals.LightningColor or CONFIG.Visuals.WebGlowColor
+	end
+	local active = {
+		Swing = State.IsSwinging, Crawl = State.IsCrawling, WebZip = State.IsWebZipping, Slingshot = State.IsChargingSling,
+		SuperJump = State.IsChargingJump, Acrobatics = State.IsFlipping, WebShield = State.IsShielding, VenomSmash = State.IsVenomSmashing,
+		LightningPunch = State.IsPunchingLightning, WebBlossom = State.IsBlossoming, SurgeMode = State.IsSurgeActive,
+		SpiderSense = State.DangerDetected or State.IsDodging, WebHang = State.IsHanging, WebWings = State.IsGliding,
+		Combat = State.IsAttacking, Settings = State.IsSettingsOpen,
+	}
+	for id, data in pairs(UI.Buttons) do
+		local isOn = active[id] == true
+		data.Button.BackgroundColor3 = isOn and CONFIG.Visuals.PrimaryColor or Color3.fromRGB(16, 22, 34)
+		data.Stroke.Color = isOn and Color3.fromRGB(255, 255, 255) or (data.Accent and CONFIG.Visuals.LightningColor or CONFIG.Visuals.PrimaryColor)
+	end
+end
+
+local function cleanupCharacterObjects()
+	cancelAllStates(); clearAnimTracks(); R6ProceduralAnims:Unbind()
+	for _, c in ipairs(Connections) do c:Disconnect() end
+	table.clear(Connections)
+	if VFXFolder then VFXFolder:ClearAllChildren() end
 end
 
 local function setupCharacter(char)
-	cancelAllStates(); clearAnimTracks()
-	for _, c in ipairs(Connections) do c:Disconnect() end
-	table.clear(Connections)
+	cleanupCharacterObjects()
 	Character = char; Humanoid = char:WaitForChild("Humanoid", 10); RootPart = char:WaitForChild("HumanoidRootPart", 10)
 	if not Humanoid or not RootPart then return end
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false); Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
@@ -850,32 +1172,58 @@ local function setupCharacter(char)
 	PhysicsObjects.HangVectorForce = Instance.new("VectorForce", RootPart); PhysicsObjects.HangVectorForce.Attachment0 = rootAtt; PhysicsObjects.HangVectorForce.ApplyAtCenterOfMass = true; PhysicsObjects.HangVectorForce.Enabled = false
 	PhysicsObjects.HangAlignOrientation = Instance.new("AlignOrientation", RootPart); PhysicsObjects.HangAlignOrientation.Mode = Enum.OrientationAlignmentMode.OneAttachment; PhysicsObjects.HangAlignOrientation.Attachment0 = rootAtt; PhysicsObjects.HangAlignOrientation.MaxTorque = 420000; PhysicsObjects.HangAlignOrientation.Responsiveness = 26; PhysicsObjects.HangAlignOrientation.Enabled = false
 
+	PhysicsObjects.GlideLinearVelocity = Instance.new("LinearVelocity", RootPart); PhysicsObjects.GlideLinearVelocity.Attachment0 = rootAtt; PhysicsObjects.GlideLinearVelocity.MaxForce = 350000; PhysicsObjects.GlideLinearVelocity.Enabled = false
+	PhysicsObjects.GlideAlignOrientation = Instance.new("AlignOrientation", RootPart); PhysicsObjects.GlideAlignOrientation.Mode = Enum.OrientationAlignmentMode.OneAttachment; PhysicsObjects.GlideAlignOrientation.Attachment0 = rootAtt; PhysicsObjects.GlideAlignOrientation.MaxTorque = 420000; PhysicsObjects.GlideAlignOrientation.Responsiveness = 28; PhysicsObjects.GlideAlignOrientation.Enabled = false
+
 	setupSounds()
 	applyRigMode()
+	buildHUD()
 
 	table.insert(Connections, Humanoid.StateChanged:Connect(function(_, newState)
 		if newState == Enum.HumanoidStateType.Landed then
+			State.CanDoubleJump = false; State.HasDoubleJumped = false; State.AirZipCount = 0
 			if State.IsFlipping then stopBodyFlip(); makeCharacterUpright() end
 			if State.LastVerticalSpeed <= CONFIG.Jump.LandingAnimVelocityThreshold then playLandingAnimation() end
+		elseif newState == Enum.HumanoidStateType.Freefall then
+			State.CanDoubleJump = true
 		end
 	end))
+	table.insert(Connections, Humanoid.Died:Connect(cleanupCharacterObjects))
 end
 
 UserInputService.InputBegan:Connect(function(input, gp)
 	if gp or UserInputService:GetFocusedTextBox() or input.UserInputType ~= Enum.UserInputType.Keyboard then return end
 	local kc = input.KeyCode
-	if kc == CONFIG.Keybinds.Swing or kc == CONFIG.Keybinds.SwingAlt or kc == CONFIG.Keybinds.SwingExtra then startSwing()
-	elseif kc == CONFIG.Keybinds.Crawl then if State.IsCrawling then stopCrawl() else snapAndStartCrawl() end
-	elseif kc == CONFIG.Keybinds.WebZip then performWebZip()
-	elseif kc == CONFIG.Keybinds.WebHang then toggleWebHang()
-	elseif kc == CONFIG.Keybinds.Acrobatics then performBodyFlip("Front")
-	elseif kc == CONFIG.Keybinds.CancelAll then cancelAllStates() end
+	if kc == CONFIG.Keybinds.Swing or kc == CONFIG.Keybinds.SwingAlt or kc == CONFIG.Keybinds.SwingExtra then triggerAbilityInput("Swing", true)
+	elseif kc == CONFIG.Keybinds.Crawl then triggerAbilityInput("Crawl", true)
+	elseif kc == CONFIG.Keybinds.WebZip then triggerAbilityInput("WebZip", true)
+	elseif kc == CONFIG.Keybinds.Slingshot then triggerAbilityInput("Slingshot", true)
+	elseif kc == CONFIG.Keybinds.SuperJump then triggerAbilityInput("SuperJump", true)
+	elseif kc == CONFIG.Keybinds.Acrobatics then triggerAbilityInput("Acrobatics", true)
+	elseif kc == CONFIG.Keybinds.WebShoot then triggerAbilityInput("WebShoot", true)
+	elseif kc == CONFIG.Keybinds.WebPull then triggerAbilityInput("WebPull", true)
+	elseif kc == CONFIG.Keybinds.WebBomb then triggerAbilityInput("WebBomb", true)
+	elseif kc == CONFIG.Keybinds.WebShield then triggerAbilityInput("WebShield", true)
+	elseif kc == CONFIG.Keybinds.VenomSmash then triggerAbilityInput("VenomSmash", true)
+	elseif kc == CONFIG.Keybinds.LightningPunch then triggerAbilityInput("LightningPunch", true)
+	elseif kc == CONFIG.Keybinds.ChainLightning then triggerAbilityInput("ChainLightning", true)
+	elseif kc == CONFIG.Keybinds.WebBlossom then triggerAbilityInput("WebBlossom", true)
+	elseif kc == CONFIG.Keybinds.SurgeMode then triggerAbilityInput("SurgeMode", true)
+	elseif kc == CONFIG.Keybinds.SpiderSense then triggerAbilityInput("SpiderSense", true)
+	elseif kc == CONFIG.Keybinds.WebHang then triggerAbilityInput("WebHang", true)
+	elseif kc == CONFIG.Keybinds.WebWings then triggerAbilityInput("WebWings", true)
+	elseif kc == CONFIG.Keybinds.Combat then triggerAbilityInput("Combat", true)
+	elseif kc == CONFIG.Keybinds.Settings then triggerAbilityInput("Settings", true)
+	elseif kc == CONFIG.Keybinds.CancelAll then triggerAbilityInput("Cancel", true) end
 end)
 
 UserInputService.InputEnded:Connect(function(input)
 	if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
 	local kc = input.KeyCode
-	if kc == CONFIG.Keybinds.Swing or kc == CONFIG.Keybinds.SwingAlt or kc == CONFIG.Keybinds.SwingExtra then stopSwing(true) end
+	if kc == CONFIG.Keybinds.Swing or kc == CONFIG.Keybinds.SwingAlt or kc == CONFIG.Keybinds.SwingExtra then triggerAbilityInput("Swing", false)
+	elseif kc == CONFIG.Keybinds.Slingshot then triggerAbilityInput("Slingshot", false)
+	elseif kc == CONFIG.Keybinds.SuperJump then triggerAbilityInput("SuperJump", false)
+	elseif kc == CONFIG.Keybinds.WebShield then triggerAbilityInput("WebShield", false) end
 end)
 
 RunService.Heartbeat:Connect(function(dt)
@@ -884,17 +1232,23 @@ RunService.Heartbeat:Connect(function(dt)
 	State.WebFluid = math.min(CONFIG.Gadgets.MaxWebFluid, State.WebFluid + CONFIG.Gadgets.FluidRegenRate * dt)
 	if State.IsSwinging then updateSwingPhysics(dt)
 	elseif State.IsCrawling then updateCrawlPhysics(dt)
-	elseif State.IsHanging then updateWebHangPhysics(dt) end
+	elseif State.IsHanging then updateWebHangPhysics(dt)
+	elseif State.IsGliding then updateWebWingsPhysics(dt) end
+	scanSpiderSense()
 	updateBuildingAnchorReticle()
 end)
 
 RunService.RenderStepped:Connect(function(dt)
 	if not Character or not RootPart or not Camera then return end
-	R6ProceduralAnims:Step(dt, State, RootPart)
 	local vel = RootPart.AssemblyLinearVelocity
 	if SETTINGS.DynamicCameraFX then
 		Camera.FieldOfView = lerp(Camera.FieldOfView, clamp(CONFIG.Camera.BaseFOV + (vel.Magnitude / 104) * (CONFIG.Camera.MaxFOV - CONFIG.Camera.BaseFOV), CONFIG.Camera.BaseFOV, CONFIG.Camera.MaxFOV), clamp(dt * CONFIG.Camera.FOVLerpSpeed, 0, 1))
+		if State.ShakeIntensity > 0.01 then
+			Camera.CFrame *= CFrame.new((math.random() - 0.5) * 2 * State.ShakeIntensity, (math.random() - 0.5) * 2 * State.ShakeIntensity, 0)
+			State.ShakeIntensity = math.max(0, State.ShakeIntensity - dt * 3.2)
+		end
 	end
+	updateHUDVisuals(dt)
 end)
 
 if LocalPlayer.Character then task.spawn(setupCharacter, LocalPlayer.Character) end
