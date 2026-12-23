@@ -1,7 +1,7 @@
 --[[
-	PROJECT SPIDER-MAN — PC ONLY EDITION (R6 12 FPS RTL SWING + PHONE FREEFALL, NO BEAM)
+	PROJECT SPIDER-MAN — PC ONLY EDITION (CLEAN ANIMATOR FOR R15 & R6, NO BEAM)
 	LOCATION : StarterPlayer -> StarterPlayerScripts -> SpiderManSystem
-	RIG      : R15 & R6 (with Force R6 toggle in settings)
+	RIG      : R15 & R6 (standard Animator tracks, zero Motor6D freezing)
 	PLATFORM : PC (Keyboard & Mouse only)
 ]]
 
@@ -17,14 +17,8 @@ local Camera = Workspace.CurrentCamera
 
 ------------------------------------------------------------------------------------------------
 -- CORE ASSET IDS (ANIMATIONS & SOUNDS)
+-- Замени R6-айдишники на свои, если используешь кастомные R6-анимации
 ------------------------------------------------------------------------------------------------
-local WEB_SWING_ANIM = "rbxassetid://97674654492880"
-local WALL_CRAWL_ANIM = "rbxassetid://507765644"
-local WEB_HANG_ANIM  = "rbxassetid://125903067740797"
-local FLIP_ANIM      = "rbxassetid://6881270464"
-local LANDING_ANIM   = "rbxassetid://115526680245169"
-local WEB_ZIP_ANIM   = "rbxassetid://100103306715371"
-
 local SOUND_IDS = {
 	WEB_SHOOT     = "rbxassetid://1284846268",
 	WEB_SHOOT_ALT = "rbxassetid://9084017080",
@@ -32,7 +26,7 @@ local SOUND_IDS = {
 	SWOOSH        = "rbxassetid://1127797047",
 	AIR_WIND      = "rbxassetid://2306939610",
 	IMPACT        = "rbxassetid://1275399688829015",
-	IMPACT_ALT    = "rbxassetid://127539968829015",
+	IMPACT_ALT    = "rbxassetid://1275399688829015",
 }
 
 ------------------------------------------------------------------------------------------------
@@ -53,12 +47,22 @@ local SETTINGS = {
 ------------------------------------------------------------------------------------------------
 local CONFIG = {
 	Animations = {
-		WebSwing  = WEB_SWING_ANIM,
-		WallCrawl = WALL_CRAWL_ANIM,
-		WebHang   = WEB_HANG_ANIM,
-		Flip      = FLIP_ANIM,
-		Landing   = LANDING_ANIM,
-		WebZip    = WEB_ZIP_ANIM,
+		R15 = {
+			WebSwing  = "rbxassetid://97674654492880",
+			WallCrawl = "rbxassetid://507765644",
+			WebHang   = "rbxassetid://125903067740797",
+			Flip      = "rbxassetid://6881270464",
+			Landing   = "rbxassetid://115526680245169",
+			WebZip    = "rbxassetid://100103306715371",
+		},
+		R6 = {
+			WebSwing  = "", -- вставь свой R6 AnimationId свинга
+			WallCrawl = "", -- вставь свой R6 AnimationId ползания
+			WebHang   = "", -- вставь свой R6 AnimationId виса
+			Flip      = "", -- вставь свой R6 AnimationId сальто
+			Landing   = "", -- вставь свой R6 AnimationId приземления
+			WebZip    = "", -- вставь свой R6 AnimationId веб-зипа
+		},
 	},
 
 	Visuals = {
@@ -195,22 +199,20 @@ local CONFIG = {
 	},
 
 	WebHang = {
-		MaxCeilingDistance            = 190,
-		DefaultSkyCeilingHeight       = 68,
-		MinHangLength                 = 6,
-		MaxHangLength                 = 165,
-		ClimbSpeed                    = 30,
-		SwayForce                     = 1650,
-		HorizontalDamping             = 3.5,
-		MinGroundClearanceWhenHanging = 14,
-		AutoLiftSpeed                 = 34,
+		MaxCeilingDistance      = 190,
+		DefaultSkyCeilingHeight = 68,
+		MinHangLength           = 6,
+		MaxHangLength           = 165,
+		ClimbSpeed              = 30,
+		SwayForce               = 1650,
+		HorizontalDamping       = 3.5,
+		AutoLiftSpeed           = 34,
 	},
 
 	WebWings = {
 		ForwardGlideSpeed = 90,
 		DescentRate       = -11.5,
 		PitchSensitivity  = 42,
-		TurnLerp          = 6.8,
 	},
 
 	Combat = {
@@ -720,11 +722,23 @@ local function createAnchorReticle()
 end
 
 ------------------------------------------------------------------------------------------------
--- ANIMATIONS (R15 TRACKS + R6 12 FPS RTL SWING & PHONE FREEFALL)
+-- STANDARD ANIMATOR (R15 & R6, NO PROCEDURAL MOTOR6D OFFSETS)
 ------------------------------------------------------------------------------------------------
+local function clearAnimTracks()
+	for name, track in pairs(AnimTracks) do
+		if track then
+			pcall(function() track:Stop(0) end)
+			AnimTracks[name] = nil
+		end
+	end
+end
+
 local function loadCharacterAnimations()
 	if not Humanoid then return end
+	clearAnimTracks()
 	Animator = Humanoid:FindFirstChildOfClass("Animator") or Instance.new("Animator", Humanoid)
+
+	local pack = IsR15 and CONFIG.Animations.R15 or CONFIG.Animations.R6
 	local function loadTrack(id, prio, looped)
 		if not id or id == "" then return nil end
 		local anim = Instance.new("Animation")
@@ -737,16 +751,16 @@ local function loadCharacterAnimations()
 		end
 		return nil
 	end
-	AnimTracks.WebSwing  = loadTrack(CONFIG.Animations.WebSwing, Enum.AnimationPriority.Action3, true)
-	AnimTracks.WallCrawl = loadTrack(CONFIG.Animations.WallCrawl, Enum.AnimationPriority.Movement, true)
-	AnimTracks.WebHang   = loadTrack(CONFIG.Animations.WebHang, Enum.AnimationPriority.Action2, true)
-	AnimTracks.Flip      = loadTrack(CONFIG.Animations.Flip, Enum.AnimationPriority.Action4, false)
-	AnimTracks.Landing   = loadTrack(CONFIG.Animations.Landing, Enum.AnimationPriority.Action4, false)
-	AnimTracks.WebZip    = loadTrack(CONFIG.Animations.WebZip, Enum.AnimationPriority.Action4, false)
+
+	AnimTracks.WebSwing  = loadTrack(pack.WebSwing,  Enum.AnimationPriority.Action3, true)
+	AnimTracks.WallCrawl = loadTrack(pack.WallCrawl, Enum.AnimationPriority.Movement, true)
+	AnimTracks.WebHang   = loadTrack(pack.WebHang,   Enum.AnimationPriority.Action2, true)
+	AnimTracks.Flip      = loadTrack(pack.Flip,      Enum.AnimationPriority.Action4, false)
+	AnimTracks.Landing   = loadTrack(pack.Landing,   Enum.AnimationPriority.Action4, false)
+	AnimTracks.WebZip    = loadTrack(pack.WebZip,    Enum.AnimationPriority.Action4, false)
 end
 
 local function playAnim(name, fade, speed)
-	if not IsR15 and (name == "WebSwing" or name == "WebHang") then return end
 	local t = AnimTracks[name]
 	if not t then return end
 	if not t.IsPlaying then t:Play(fade or 0.15, 1, speed or 1.0) else t:AdjustSpeed(speed or 1.0) end
@@ -765,283 +779,6 @@ local function playLandingAnimation()
 	task.delay(0.65, function()
 		if t.IsPlaying and Humanoid and Humanoid.MoveDirection.Magnitude > 0.15 then t:Stop(0.2) end
 	end)
-end
-
-local R6Rig = {
-	StepInterval = 1 / 12,
-	Accum = 0,
-	BaseC0 = {},
-	Joints = {},
-	Initialized = false,
-	WasCustom = false,
-	SwingIdx = 1,
-	FreefallStart = nil,
-	PhonePart = nil,
-}
-
-local R6_SWING_RTL_FRAMES = {
-	{
-		Root = CFrame.Angles(math.rad(-14), math.rad(-22), math.rad(-18)),
-		Neck = CFrame.Angles(math.rad(12), math.rad(18), 0),
-		RSh  = CFrame.Angles(0, 0, math.rad(142)),
-		LSh  = CFrame.Angles(0, 0, math.rad(-42)),
-		RHip = CFrame.Angles(0, math.rad(6), math.rad(-28)),
-		LHip = CFrame.Angles(0, math.rad(-6), math.rad(22)),
-	},
-	{
-		Root = CFrame.Angles(math.rad(-28), math.rad(-10), math.rad(-26)),
-		Neck = CFrame.Angles(math.rad(22), math.rad(10), 0),
-		RSh  = CFrame.Angles(0, 0, math.rad(156)),
-		LSh  = CFrame.Angles(0, 0, math.rad(-28)),
-		RHip = CFrame.Angles(0, math.rad(8), math.rad(-48)),
-		LHip = CFrame.Angles(0, math.rad(-8), math.rad(12)),
-	},
-	{
-		Root = CFrame.Angles(math.rad(-34), math.rad(4), math.rad(-14)),
-		Neck = CFrame.Angles(math.rad(24), math.rad(-4), 0),
-		RSh  = CFrame.Angles(0, 0, math.rad(136)),
-		LSh  = CFrame.Angles(0, 0, math.rad(-58)),
-		RHip = CFrame.Angles(0, math.rad(6), math.rad(34)),
-		LHip = CFrame.Angles(0, math.rad(-6), math.rad(-44)),
-	},
-	{
-		Root = CFrame.Angles(math.rad(-12), math.rad(18), math.rad(14)),
-		Neck = CFrame.Angles(math.rad(6), math.rad(-14), 0),
-		RSh  = CFrame.Angles(0, 0, math.rad(118)),
-		LSh  = CFrame.Angles(0, 0, math.rad(-76)),
-		RHip = CFrame.Angles(0, math.rad(6), math.rad(18)),
-		LHip = CFrame.Angles(0, math.rad(-6), math.rad(-26)),
-	},
-	{
-		Root = CFrame.Angles(math.rad(6), math.rad(24), math.rad(22)),
-		Neck = CFrame.Angles(math.rad(-8), math.rad(-18), 0),
-		RSh  = CFrame.Angles(0, 0, math.rad(96)),
-		LSh  = CFrame.Angles(0, 0, math.rad(-128)),
-		RHip = CFrame.Angles(0, math.rad(6), math.rad(-18)),
-		LHip = CFrame.Angles(0, math.rad(-6), math.rad(32)),
-	},
-}
-
-local function cacheR6Joints(char)
-	R6Rig.Initialized = false
-	R6Rig.Joints = {}
-	R6Rig.BaseC0 = {}
-	local torso = char and char:FindFirstChild("Torso")
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if not torso or not hrp then return end
-
-	local map = {
-		Root = hrp:FindFirstChild("RootJoint"),
-		Neck = torso:FindFirstChild("Neck"),
-		RSh  = torso:FindFirstChild("Right Shoulder"),
-		LSh  = torso:FindFirstChild("Left Shoulder"),
-		RHip = torso:FindFirstChild("Right Hip"),
-		LHip = torso:FindFirstChild("Left Hip"),
-	}
-	for k, j in pairs(map) do
-		if j and j:IsA("Motor6D") then
-			R6Rig.Joints[k] = j
-			R6Rig.BaseC0[k] = j.C0
-		end
-	end
-	R6Rig.Initialized = true
-end
-
-local function setR6PhoneProp(enabled)
-	if enabled then
-		if R6Rig.PhonePart and R6Rig.PhonePart.Parent then return end
-		local rightArm = Character and Character:FindFirstChild("Right Arm")
-		if not rightArm then return end
-
-		local phone = Instance.new("Part")
-		phone.Name = "MilesR6Phone"
-		phone.Size = Vector3.new(0.45, 0.85, 0.12)
-		phone.Material = Enum.Material.Neon
-		phone.Color = Color3.fromRGB(120, 210, 255)
-		phone.CanCollide = false; phone.CanQuery = false; phone.CanTouch = false; phone.Massless = true
-		phone.Parent = ensureVFXFolder()
-
-		local weld = Instance.new("Weld")
-		weld.Part0 = rightArm
-		weld.Part1 = phone
-		weld.C0 = CFrame.new(-0.35, -0.95, -0.45) * CFrame.Angles(math.rad(-25), math.rad(20), 0)
-		weld.Parent = phone
-
-		R6Rig.PhonePart = phone
-	else
-		if R6Rig.PhonePart then
-			R6Rig.PhonePart:Destroy()
-			R6Rig.PhonePart = nil
-		end
-	end
-end
-
-local function resetR6Joints()
-	setR6PhoneProp(false)
-	R6Rig.FreefallStart = nil
-	R6Rig.SwingIdx = 1
-	R6Rig.WasCustom = false
-	for name, joint in pairs(R6Rig.Joints) do
-		local base = R6Rig.BaseC0[name]
-		if joint and joint.Parent then
-			if base then joint.C0 = base end
-			joint.Transform = CFrame.new()
-		end
-	end
-end
-
-local function applyR6Offsets(pose)
-	for name, joint in pairs(R6Rig.Joints) do
-		local base = R6Rig.BaseC0[name]
-		local offset = pose[name]
-		if joint and base and offset and joint.Parent then
-			joint.Transform = CFrame.new()
-			joint.C0 = base * offset
-		end
-	end
-end
-
-local function stopDefaultAnimatorTracks(hum)
-	local animator = hum and hum:FindFirstChildOfClass("Animator")
-	if not animator then return end
-	for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-		track:Stop(0)
-	end
-end
-
-local function updateR6SideSwing12FPS(dt)
-	if IsR15 or not RootPart or not Humanoid then return end
-	if not R6Rig.Initialized then cacheR6Joints(Character) end
-
-	local grounded = isGrounded()
-	local vel = RootPart.AssemblyLinearVelocity
-	local activeCustom = State.IsSwinging or State.IsHanging or State.IsGliding or State.IsVenomSmashing or State.IsPunchingLightning
-
-	if grounded and not activeCustom then
-		if R6Rig.WasCustom then
-			resetR6Joints()
-		end
-		return
-	end
-
-	if not grounded and not activeCustom and vel.Y < -25 then
-		if not R6Rig.FreefallStart then
-			R6Rig.FreefallStart = os.clock()
-		end
-	else
-		R6Rig.FreefallStart = nil
-		setR6PhoneProp(false)
-	end
-
-	if State.IsSwinging or State.IsHanging or State.IsGliding then
-		stopDefaultAnimatorTracks(Humanoid)
-	end
-
-	R6Rig.Accum += dt
-	if R6Rig.Accum < R6Rig.StepInterval then return end
-	R6Rig.Accum = 0
-	R6Rig.WasCustom = true
-
-	if State.IsHanging then
-		setR6PhoneProp(false)
-		local sway = math.sin(os.clock() * 4.5) * 0.08
-		applyR6Offsets({
-			Root = CFrame.Angles(0, 0, sway),
-			Neck = CFrame.Angles(math.rad(-25), sway * 0.6, 0),
-			RSh  = CFrame.Angles(0, 0, math.rad(155)),
-			LSh  = CFrame.Angles(0, 0, math.rad(-55)),
-			RHip = CFrame.Angles(0, math.rad(12), math.rad(72)),
-			LHip = CFrame.Angles(0, math.rad(-12), math.rad(-72)),
-		})
-		return
-	end
-
-	if State.IsVenomSmashing then
-		setR6PhoneProp(false)
-		applyR6Offsets({
-			Root = CFrame.Angles(math.rad(-35), 0, 0),
-			Neck = CFrame.Angles(math.rad(20), 0, 0),
-			RSh  = CFrame.Angles(0, 0, math.rad(150)),
-			LSh  = CFrame.Angles(0, 0, math.rad(-150)),
-			RHip = CFrame.Angles(0, math.rad(10), math.rad(45)),
-			LHip = CFrame.Angles(0, math.rad(-10), math.rad(-45)),
-		})
-		return
-	end
-
-	if State.IsPunchingLightning then
-		setR6PhoneProp(false)
-		applyR6Offsets({
-			Root = CFrame.Angles(0, math.rad(-24), 0),
-			Neck = CFrame.Angles(0, math.rad(24), 0),
-			RSh  = CFrame.Angles(0, 0, math.rad(92)),
-			LSh  = CFrame.Angles(0, 0, math.rad(35)),
-			RHip = CFrame.Angles(0, math.rad(8), math.rad(-32)),
-			LHip = CFrame.Angles(0, math.rad(-8), math.rad(38)),
-		})
-		return
-	end
-
-	if State.IsGliding then
-		setR6PhoneProp(false)
-		local bank = math.sin(os.clock() * 10) * 0.08
-		applyR6Offsets({
-			Root = CFrame.Angles(math.rad(-62), 0, bank),
-			Neck = CFrame.Angles(math.rad(50), 0, 0),
-			RSh  = CFrame.Angles(0, 0, math.rad(88)),
-			LSh  = CFrame.Angles(0, 0, math.rad(-88)),
-			RHip = CFrame.Angles(0, math.rad(6), math.rad(-12)),
-			LHip = CFrame.Angles(0, math.rad(-6), math.rad(12)),
-		})
-		return
-	end
-
-	if State.IsSwinging then
-		setR6PhoneProp(false)
-		local frame = R6_SWING_RTL_FRAMES[R6Rig.SwingIdx]
-		R6Rig.SwingIdx += 1
-		if R6Rig.SwingIdx > #R6_SWING_RTL_FRAMES then
-			R6Rig.SwingIdx = 1
-		end
-
-		local mirror = (State.ActiveHand == "Left") and -1 or 1
-		applyR6Offsets({
-			Root = frame.Root * CFrame.Angles(0, 0, math.rad(6 * mirror)),
-			Neck = frame.Neck,
-			RSh  = frame.RSh,
-			LSh  = frame.LSh,
-			RHip = frame.RHip,
-			LHip = frame.LHip,
-		})
-		return
-	end
-
-	if not grounded and R6Rig.FreefallStart and (os.clock() - R6Rig.FreefallStart) >= 2.2 then
-		setR6PhoneProp(true)
-		local tap = math.sin(os.clock() * 18) * 0.14
-		applyR6Offsets({
-			Root = CFrame.Angles(math.rad(-75), 0, math.rad(8)),
-			Neck = CFrame.Angles(math.rad(55), 0, 0),
-			RSh  = CFrame.Angles(0, 0, math.rad(108) + tap),
-			LSh  = CFrame.Angles(0, 0, math.rad(-108) - tap),
-			RHip = CFrame.Angles(0, math.rad(25), math.rad(78)),
-			LHip = CFrame.Angles(0, math.rad(-10), math.rad(-18)),
-		})
-		return
-	end
-
-	if not grounded then
-		local fallFactor = clamp(-vel.Y / 85, 0, 1)
-		local flutter = math.sin(os.clock() * 14) * 0.12
-		applyR6Offsets({
-			Root = CFrame.Angles(math.rad(-18 - fallFactor * 24), 0, flutter * 0.4),
-			Neck = CFrame.Angles(math.rad(14 + fallFactor * 16), 0, 0),
-			RSh  = CFrame.Angles(0, 0, math.rad(68 + fallFactor * 35) + flutter),
-			LSh  = CFrame.Angles(0, 0, math.rad(-68 - fallFactor * 35) - flutter),
-			RHip = CFrame.Angles(0, math.rad(8), math.rad(-26 - fallFactor * 22)),
-			LHip = CFrame.Angles(0, math.rad(-8), math.rad(34 + fallFactor * 20)),
-		})
-	end
 end
 
 ------------------------------------------------------------------------------------------------
@@ -1090,7 +827,6 @@ local function performBodyFlip(flipStyle)
 		while State.IsFlipping and (os.clock() - startTime) < duration do
 			if not RootPart or not RootPart.Parent or State.IsSwinging or State.IsCrawling or State.IsHanging or State.IsGliding or State.IsWebZipping then break end
 			local alpha = clamp((os.clock() - startTime) / duration, 0, 1)
-			if not IsR15 then alpha = math.floor(alpha * 12) / 12 end
 			local angle = alpha * math.pi * 2
 			local curFlat = Vector3.new(RootPart.AssemblyLinearVelocity.X, 0, RootPart.AssemblyLinearVelocity.Z)
 			if curFlat.Magnitude > 5 then baseCF = CFrame.lookAt(Vector3.zero, curFlat.Unit, Vector3.yAxis) end
@@ -1194,7 +930,6 @@ local function stopSwing(applyVault)
 	if not State.IsSwinging then return end
 	State.IsSwinging = false
 	stopAnim("WebSwing", 0.2)
-	if not IsR15 then resetR6Joints() end
 
 	if PhysicsObjects.SwingRope then PhysicsObjects.SwingRope.Enabled = false; PhysicsObjects.SwingRope.Visible = false end
 	if PhysicsObjects.SwingVectorForce then PhysicsObjects.SwingVectorForce.Enabled = false; PhysicsObjects.SwingVectorForce.Force = Vector3.zero end
@@ -1231,7 +966,6 @@ local function startSwing()
 	State.SwingStartTime = os.clock()
 	State.IsBuildingAnchor = isBuilding
 	State.CanDoubleJump = true; State.HasDoubleJumped = false; State.AirZipCount = 0
-	R6Rig.SwingIdx = 1
 
 	State.ActiveHand = (State.ActiveHand == "Right") and "Left" or "Right"
 	local wristAtt = (State.ActiveHand == "Right") and PhysicsObjects.RightWristAttachment or PhysicsObjects.LeftWristAttachment
@@ -1471,13 +1205,12 @@ local function updateCrawlPhysics(dt)
 end
 
 ------------------------------------------------------------------------------------------------
--- SYSTEM 3: WEB HANG (R6 FEET-HANG UPSIDE DOWN)
+-- SYSTEM 3: WEB HANG
 ------------------------------------------------------------------------------------------------
 local function stopWebHang()
 	if not State.IsHanging then return end
 	State.IsHanging = false
 	stopAnim("WebHang", 0.2)
-	if not IsR15 then resetR6Joints() end
 	if PhysicsObjects.HangRope then PhysicsObjects.HangRope.Enabled = false end
 	if PhysicsObjects.HangVectorForce then PhysicsObjects.HangVectorForce.Enabled = false; PhysicsObjects.HangVectorForce.Force = Vector3.zero end
 	if PhysicsObjects.HangLinearVelocity then PhysicsObjects.HangLinearVelocity.Enabled = false; PhysicsObjects.HangLinearVelocity.VectorVelocity = Vector3.zero end
@@ -1549,12 +1282,11 @@ local function updateWebHangPhysics(dt)
 	PhysicsObjects.HangVectorForce.Force = camRight * rAxis * CONFIG.WebHang.SwayForce
 		- Vector3.new(vel.X, 0, vel.Z) * (getCharacterMass() * CONFIG.WebHang.HorizontalDamping)
 
+	local rightVec = safeUnit(camLook:Cross(ropeDir), camRight)
 	if not IsR15 then
-		local rightVec = safeUnit(camLook:Cross(ropeDir), camRight)
 		local downVec = -ropeDir
 		PhysicsObjects.HangAlignOrientation.CFrame = CFrame.fromMatrix(pos, rightVec, downVec, -safeUnit(downVec:Cross(rightVec), camLook))
 	else
-		local rightVec = safeUnit(camLook:Cross(ropeDir), camRight)
 		PhysicsObjects.HangAlignOrientation.CFrame = CFrame.fromMatrix(pos, rightVec, ropeDir, -safeUnit(ropeDir:Cross(rightVec), camLook))
 	end
 end
@@ -1795,7 +1527,7 @@ local function toggleWebShield(enable)
 end
 
 ------------------------------------------------------------------------------------------------
--- SYSTEM 7: ULTIMATES & BLUE LIGHTNING ABILITIES
+-- SYSTEM 7: ULTIMATES
 ------------------------------------------------------------------------------------------------
 local function performVenomSmash()
 	if not RootPart or not Humanoid or not isCooldownReady("VenomSmash") or State.IsVenomSmashing then return end
@@ -1810,7 +1542,6 @@ local function performVenomSmash()
 	local t0 = os.clock()
 	while RootPart and not isGrounded() and (os.clock() - t0) < 1.8 do RunService.Heartbeat:Wait() end
 	State.IsVenomSmashing = false
-	if not IsR15 then resetR6Joints() end
 	if not RootPart then return end
 	local impactPos = RootPart.Position - Vector3.new(0, 2.5, 0)
 	playImpactSound(0.85); addCameraShake(1.1); playLandingAnimation()
@@ -1866,10 +1597,7 @@ local function performLightningPunch()
 		end
 	end
 
-	task.delay(0.18, function()
-		State.IsPunchingLightning = false
-		if not IsR15 and not State.IsSwinging and not State.IsHanging then resetR6Joints() end
-	end)
+	task.delay(0.18, function() State.IsPunchingLightning = false end)
 end
 
 local function performChainLightning()
@@ -1991,7 +1719,6 @@ end
 local function stopWebWings()
 	if not State.IsGliding then return end
 	State.IsGliding = false
-	if not IsR15 then resetR6Joints() end
 	if PhysicsObjects.GlideLinearVelocity then PhysicsObjects.GlideLinearVelocity.Enabled = false end
 	if PhysicsObjects.GlideAlignOrientation then PhysicsObjects.GlideAlignOrientation.Enabled = false end
 	if PhysicsObjects.LeftWingLine then PhysicsObjects.LeftWingLine:Destroy(); PhysicsObjects.LeftWingLine = nil end
@@ -2183,7 +1910,6 @@ local function cancelAllStates()
 	State.IsChargingSling = false; State.IsChargingJump = false; State.IsWebZipping = false
 	State.IsVenomSmashing = false; State.IsPunchingLightning = false
 	stopAnim("WebZip", 0.1)
-	if not IsR15 then resetR6Joints() end
 	makeCharacterUpright()
 end
 
@@ -2206,11 +1932,7 @@ local function applyRigMode()
 	if not Humanoid or not Character then return end
 	local actualR15 = (Humanoid.RigType == Enum.HumanoidRigType.R15)
 	IsR15 = SETTINGS.ForceR6Mode and false or actualR15
-	if not IsR15 then
-		cacheR6Joints(Character)
-	else
-		resetR6Joints()
-	end
+	loadCharacterAnimations()
 end
 
 local function triggerAbilityInput(id, isPressed)
@@ -2316,7 +2038,7 @@ local function buildHUD()
 	local layout = Instance.new("UIListLayout", listHolder); layout.Padding = UDim.new(0, 7); layout.SortOrder = Enum.SortOrder.LayoutOrder
 
 	local defs = {
-		{ Key = "ForceR6Mode", Title = "Force R6 Mode", Sub = "Use R6 12 FPS anims & feet-hang" },
+		{ Key = "ForceR6Mode", Title = "Force R6 Mode", Sub = "Use R6 AnimationId pack & feet-hang" },
 		{ Key = "BuildingDetection", Title = "Building Detection", Sub = "Snap web swings to real buildings" },
 		{ Key = "SwingFrontFlip", Title = "Front Flip While Swinging", Sub = "360 flip on swing release" },
 		{ Key = "StrictBuildingOnly", Title = "Strict Building Mode", Sub = "Require buildings to swing" },
@@ -2381,6 +2103,7 @@ end
 ------------------------------------------------------------------------------------------------
 local function cleanupCharacterObjects()
 	cancelAllStates()
+	clearAnimTracks()
 	for _, c in ipairs(Connections) do c:Disconnect() end
 	table.clear(Connections)
 	if VFXFolder then VFXFolder:ClearAllChildren() end
@@ -2392,8 +2115,6 @@ local function setupCharacter(char)
 	Humanoid = char:WaitForChild("Humanoid", 10)
 	RootPart = char:WaitForChild("HumanoidRootPart", 10)
 	if not Humanoid or not RootPart then return end
-
-	applyRigMode()
 
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 	Humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
@@ -2476,13 +2197,12 @@ local function setupCharacter(char)
 	PhysicsObjects.GlideAlignOrientation = glideAlign
 
 	setupSounds()
-	loadCharacterAnimations()
+	applyRigMode()
 	buildHUD()
 
 	table.insert(Connections, Humanoid.StateChanged:Connect(function(_, newState)
 		if newState == Enum.HumanoidStateType.Landed then
 			State.CanDoubleJump = false; State.HasDoubleJumped = false; State.AirZipCount = 0
-			if not IsR15 then resetR6Joints() end
 			if State.IsFlipping then stopBodyFlip(); makeCharacterUpright() end
 			if State.LastVerticalSpeed <= CONFIG.Jump.LandingAnimVelocityThreshold then playLandingAnimation() end
 			if State.LastVerticalSpeed <= CONFIG.Jump.HardLandingVelocityThreshold then
@@ -2582,7 +2302,6 @@ RunService.RenderStepped:Connect(function(dt)
 		Camera.FieldOfView = lerp(Camera.FieldOfView, CONFIG.Camera.BaseFOV, clamp(dt * 10, 0, 1))
 		State.CurrentRoll = 0; State.ShakeIntensity = 0
 	end
-	updateR6SideSwing12FPS(dt)
 	updateHUDVisuals(dt)
 end)
 
