@@ -1,5 +1,5 @@
 --[[
-	PROJECT SPIDER-MAN — PC ONLY EDITION (FULL HUD + R6 & FORCE-R6 PROCEDURAL + ANIMATOR, NO BEAM)
+	PROJECT SPIDER-MAN — PC ONLY EDITION (FULL HUD + R6 KEYFRAME ANIMS + ANIMATOR, NO BEAM)
 	LOCATION : StarterPlayer -> StarterPlayerScripts -> SpiderManSystem
 ]]
 
@@ -211,66 +211,201 @@ local function makeCharacterUpright()
 end
 
 ------------------------------------------------------------------------------------------------
--- R6 & FORCE-R6 PROCEDURAL ANIMATIONS + LOCKED RENDER STEP
+-- R6 KEYFRAME ANIMATIONS + LOCKED RENDER STEP
 ------------------------------------------------------------------------------------------------
-local BIND_NAME = "SpiderR6TransformLock"
-
-local R6ProceduralAnims = {
+local R6KeyframeAnims = {
 	Joints = {},
 	AnimateScript = nil,
 	AnimateDisabled = false,
-	ActiveMode = nil,
-	Phase = 0,
-	HoldTimer = 0,
+	CurrentMove = nil,
+	Elapsed = 0,
+	Speed = 1,
+	Loop = true,
+	LockedOneShot = false,
 	Bound = false,
+	BindName = "SpiderR6KeyframeLock",
 }
 
-local R6_JOINT_MAP = {
-	Root = { "RootJoint", "Root" },
-	Neck = { "Neck" },
+local JOINT_CANDIDATES = {
+	Root      = { "RootJoint", "Root" },
+	Neck      = { "Neck" },
 	RShoulder = { "Right Shoulder", "RightShoulder" },
 	LShoulder = { "Left Shoulder", "LeftShoulder" },
-	RHip = { "Right Hip", "RightHip" },
-	LHip = { "Left Hip", "LeftHip" },
+	RHip      = { "Right Hip", "RightHip" },
+	LHip      = { "Left Hip", "LeftHip" },
 }
 
-local function findJointByCandidates(char, names)
-	for _, n in ipairs(names) do
-		local j = char:FindFirstChild(n, true)
-		if j and j:IsA("Motor6D") then return j end
-	end
-	return nil
+local function degCF(rx, ry, rz)
+	return CFrame.Angles(math.rad(rx or 0), math.rad(ry or 0), math.rad(rz or 0))
 end
 
-function R6ProceduralAnims:Bind(char)
+local R6_MOVES = {
+	Idle = {
+		loop = true,
+		frames = {
+			{ 0.00, degCF(0, 0, 0),   degCF(0, 0, 0),  degCF(2, 0, -3),   degCF(2, 0, 3),    degCF(0, 0, 0),   degCF(0, 0, 0) },
+			{ 0.90, degCF(-2, 0, 0),  degCF(2, 0, 0),  degCF(5, 0, -5),   degCF(5, 0, 5),    degCF(2, 0, 0),   degCF(2, 0, 0) },
+			{ 1.80, degCF(0, 0, 0),   degCF(0, 0, 0),  degCF(2, 0, -3),   degCF(2, 0, 3),    degCF(0, 0, 0),   degCF(0, 0, 0) },
+		},
+	},
+	Dive = {
+		loop = true,
+		frames = {
+			{ 0.00, degCF(18, 0, 0),  degCF(-14, 0, 0), degCF(-35, 0, -38), degCF(-35, 0, 38), degCF(-38, 0, -4), degCF(-24, 0, 4) },
+			{ 0.45, degCF(24, 0, 0),  degCF(-18, 0, 0), degCF(-48, 0, -46), degCF(-28, 0, 32), degCF(-28, 0, -4), degCF(-42, 0, 4) },
+			{ 0.90, degCF(18, 0, 0),  degCF(-14, 0, 0), degCF(-35, 0, -38), degCF(-35, 0, 38), degCF(-38, 0, -4), degCF(-24, 0, 4) },
+		},
+	},
+	WebSwing = {
+		loop = true,
+		frames = {
+			{ 0.00, degCF(-26, -8, -4),  degCF(16, 6, 0),   degCF(-156, 0, -12), degCF(24, 0, 14),  degCF(-18, 0, -2),  degCF(-36, 0, 2) },
+			{ 0.28, degCF(-42, 0, 0),   degCF(26, 0, 0),   degCF(-142, 0, -8),  degCF(38, 0, 18),  degCF(-36, 0, -3),  degCF(-14, 0, 3) },
+			{ 0.56, degCF(-24, 10, 5),  degCF(14, -8, 0),  degCF(-124, 0, -16), degCF(10, 0, 10),  degCF(-12, 0, -2),  degCF(-32, 0, 2) },
+			{ 0.84, degCF(-26, -8, -4), degCF(16, 6, 0),   degCF(-156, 0, -12), degCF(24, 0, 14),  degCF(-18, 0, -2),  degCF(-36, 0, 2) },
+		},
+	},
+	WebZip = {
+		loop = false,
+		frames = {
+			{ 0.00, degCF(-35, 0, 0), degCF(20, 0, 0), degCF(-145, 0, -10), degCF(-90, 0, 15), degCF(-35, 0, 0), degCF(-20, 0, 0) },
+			{ 0.16, degCF(-72, 0, 0), degCF(48, 0, 0), degCF(-172, 0, -6),  degCF(-165, 0, 8), degCF(-18, 0, 0), degCF(-12, 0, 0) },
+			{ 0.42, degCF(-76, 0, 0), degCF(50, 0, 0), degCF(-176, 0, -4),  degCF(-172, 0, 4), degCF(-10, 0, 0), degCF(-8, 0, 0) },
+			{ 0.58, degCF(-20, 0, 0), degCF(10, 0, 0), degCF(-60, 0, -15),  degCF(-40, 0, 15), degCF(-25, 0, 0), degCF(-25, 0, 0) },
+		},
+	},
+	WallCrawl = {
+		loop = true,
+		frames = {
+			{ 0.00, degCF(-14, 10, 0),  degCF(8, -8, 0),  degCF(-95, 0, -10), degCF(-25, 0, 12), degCF(-48, 0, 0), degCF(18, 0, 0) },
+			{ 0.22, degCF(-10, 0, 0),   degCF(6, 0, 0),   degCF(-60, 0, -8),  degCF(-60, 0, 8),  degCF(-15, 0, 0), degCF(-15, 0, 0) },
+			{ 0.44, degCF(-14, -10, 0), degCF(8, 8, 0),   degCF(-25, 0, -12), degCF(-95, 0, 10), degCF(18, 0, 0),  degCF(-48, 0, 0) },
+			{ 0.66, degCF(-10, 0, 0),   degCF(6, 0, 0),   degCF(-60, 0, -8),  degCF(-60, 0, 8),  degCF(-15, 0, 0), degCF(-15, 0, 0) },
+			{ 0.88, degCF(-14, 10, 0),  degCF(8, -8, 0),  degCF(-95, 0, -10), degCF(-25, 0, 12), degCF(-48, 0, 0), degCF(18, 0, 0) },
+		},
+	},
+	Flip = {
+		loop = false,
+		frames = {
+			{ 0.00, degCF(-15, 0, 0),  degCF(10, 0, 0), degCF(-90, 0, -25), degCF(-90, 0, 25), degCF(-55, 0, 0), degCF(-55, 0, 0) },
+			{ 0.14, degCF(-105, 0, 0), degCF(20, 0, 0), degCF(-40, 0, -35), degCF(-40, 0, 35), degCF(-95, 0, 0), degCF(-95, 0, 0) },
+			{ 0.28, degCF(-205, 0, 0), degCF(15, 0, 0), degCF(-30, 0, -35), degCF(-30, 0, 35), degCF(-85, 0, 0), degCF(-85, 0, 0) },
+			{ 0.42, degCF(-310, 0, 0), degCF(5, 0, 0),  degCF(-50, 0, -20), degCF(-50, 0, 20), degCF(-45, 0, 0), degCF(-45, 0, 0) },
+			{ 0.50, degCF(-360, 0, 0), degCF(0, 0, 0),  degCF(0, 0, 0),    degCF(0, 0, 0),    degCF(0, 0, 0),   degCF(0, 0, 0) },
+		},
+	},
+	LedgeMantel = {
+		loop = false,
+		frames = {
+			{ 0.00, degCF(10, 0, 0),  degCF(-8, 0, 0),  degCF(-140, 0, -10), degCF(-140, 0, 10), degCF(-25, 0, 0), degCF(-15, 0, 0) },
+			{ 0.18, degCF(28, 0, 0),  degCF(-16, 0, 0), degCF(-110, 0, -18), degCF(-110, 0, 18), degCF(-65, 0, 0), degCF(-45, 0, 0) },
+			{ 0.36, degCF(6, 0, 0),   degCF(-4, 0, 0),  degCF(-20, 0, -15),  degCF(-20, 0, 15),  degCF(-35, 0, 0), degCF(-35, 0, 0) },
+			{ 0.50, degCF(0, 0, 0),   degCF(0, 0, 0),   degCF(0, 0, 0),     degCF(0, 0, 0),     degCF(0, 0, 0),   degCF(0, 0, 0) },
+		},
+	},
+	GroundSlide = {
+		loop = false,
+		frames = {
+			{ 0.00, degCF(28, 0, 0), degCF(-18, 0, 0), degCF(-35, 0, -30), degCF(35, 0, 30), degCF(-75, 0, 0), degCF(25, 0, 0) },
+			{ 0.35, degCF(38, 0, 0), degCF(-24, 0, 0), degCF(-45, 0, -35), degCF(42, 0, 35), degCF(-82, 0, 0), degCF(32, 0, 0) },
+			{ 0.65, degCF(12, 0, 0), degCF(-8, 0, 0),  degCF(-12, 0, -10), degCF(10, 0, 10), degCF(-25, 0, 0), degCF(-10, 0, 0) },
+		},
+	},
+	WebHang = {
+		loop = true,
+		frames = {
+			{ 0.00, degCF(10, 0, 6),   degCF(-8, 0, -4), degCF(32, 0, -14), degCF(24, 0, 18), degCF(-18, 0, -4), degCF(12, 0, 4) },
+			{ 0.75, degCF(12, 0, -6),  degCF(-8, 0, 4),  degCF(24, 0, -18), degCF(32, 0, 14), degCF(12, 0, -4),  degCF(-18, 0, 4) },
+			{ 1.50, degCF(10, 0, 6),   degCF(-8, 0, -4), degCF(32, 0, -14), degCF(24, 0, 18), degCF(-18, 0, -4), degCF(12, 0, 4) },
+		},
+	},
+	Landing = {
+		loop = false,
+		frames = {
+			{ 0.00, degCF(22, 0, 0), degCF(-14, 0, 0), degCF(-24, 0, -26), degCF(-24, 0, 26), degCF(-58, 0, 0), degCF(-58, 0, 0) },
+			{ 0.16, degCF(28, 0, 0), degCF(-18, 0, 0), degCF(-12, 0, -20), degCF(-12, 0, 20), degCF(-68, 0, 0), degCF(-68, 0, 0) },
+			{ 0.45, degCF(4, 0, 0),  degCF(-2, 0, 0),  degCF(0, 0, 0),     degCF(0, 0, 0),    degCF(-10, 0, 0), degCF(-10, 0, 0) },
+		},
+	},
+	VenomSmash = {
+		loop = false,
+		frames = {
+			{ 0.00, degCF(-22, 0, 0), degCF(12, 0, 0),  degCF(-150, 0, -22), degCF(-150, 0, 22), degCF(-32, 0, -8), degCF(-20, 0, 8) },
+			{ 0.22, degCF(28, 0, 0),  degCF(-18, 0, 0), degCF(-125, 0, -18), degCF(-125, 0, 18), degCF(-52, 0, -12), degCF(-36, 0, 12) },
+			{ 0.48, degCF(10, 0, 0),  degCF(-6, 0, 0),  degCF(-35, 0, -12),  degCF(-35, 0, 12),  degCF(-22, 0, 0),  degCF(-22, 0, 0) },
+		},
+	},
+}
+
+local R6_KEYS = { "Root", "Neck", "RShoulder", "LShoulder", "RHip", "LHip" }
+
+local function sampleR6Move(moveName, elapsed)
+	local def = R6_MOVES[moveName]
+	if not def then return nil, true end
+	local frames = def.frames
+	local lastT = frames[#frames][1]
+	local finished = false
+
+	if def.loop then
+		elapsed = elapsed % lastT
+	elseif elapsed >= lastT then
+		elapsed = lastT
+		finished = true
+	end
+
+	local f1, f2 = frames[1], frames[#frames]
+	for i = 1, #frames - 1 do
+		if elapsed >= frames[i][1] and elapsed <= frames[i + 1][1] then
+			f1, f2 = frames[i], frames[i + 1]
+			break
+		end
+	end
+
+	local span = math.max(f2[1] - f1[1], 1e-4)
+	local alpha = clamp((elapsed - f1[1]) / span, 0, 1)
+	local smooth = alpha * alpha * (3 - 2 * alpha)
+
+	local out = {}
+	for idx, key in ipairs(R6_KEYS) do
+		out[key] = f1[idx + 1]:Lerp(f2[idx + 1], smooth)
+	end
+	return out, finished
+end
+
+function R6KeyframeAnims:Bind(char, humanoid)
 	table.clear(self.Joints)
 	self.AnimateScript = char:FindFirstChild("Animate")
 	self.AnimateDisabled = false
-	self.ActiveMode = nil
-	self.Phase = 0
-	self.HoldTimer = 0
+	self.CurrentMove = nil
+	self.Elapsed = 0
+	self.LockedOneShot = false
 
-	for key, candidates in pairs(R6_JOINT_MAP) do
-		local j = findJointByCandidates(char, candidates)
-		if j then self.Joints[key] = j end
+	for key, names in pairs(JOINT_CANDIDATES) do
+		for _, n in ipairs(names) do
+			local j = char:FindFirstChild(n, true)
+			if j and j:IsA("Motor6D") then
+				self.Joints[key] = j
+				break
+			end
+		end
 	end
 
 	if not self.Bound then
 		self.Bound = true
-		pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
-		RunService:BindToRenderStep(BIND_NAME, Enum.RenderPriority.Character.Value + 1, function(dt)
-			self:Step(dt, State, RootPart)
+		pcall(function() RunService:UnbindFromRenderStep(self.BindName) end)
+		RunService:BindToRenderStep(self.BindName, Enum.RenderPriority.Character.Value + 1, function(dt)
+			self:Step(dt, humanoid)
 		end)
 	end
 end
 
-function R6ProceduralAnims:Unbind()
-	self:Reset()
+function R6KeyframeAnims:Unbind()
+	self:Stop(true)
 	self.Bound = false
-	pcall(function() RunService:UnbindFromRenderStep(BIND_NAME) end)
+	pcall(function() RunService:UnbindFromRenderStep(self.BindName) end)
 end
 
-function R6ProceduralAnims:SetAnimateSuppressed(suppressed)
+function R6KeyframeAnims:SetAnimateSuppressed(suppressed)
 	if suppressed then
 		if self.AnimateScript and not self.AnimateDisabled then
 			self.AnimateDisabled = true
@@ -290,120 +425,86 @@ function R6ProceduralAnims:SetAnimateSuppressed(suppressed)
 	end
 end
 
-function R6ProceduralAnims:Reset()
-	self.ActiveMode = nil
-	self.HoldTimer = 0
-	self:SetAnimateSuppressed(false)
-	for _, j in pairs(self.Joints) do
-		if j and j.Parent then j.Transform = CFrame.identity end
+function R6KeyframeAnims:Play(moveName, speed, lockOneShot)
+	if not R6_MOVES[moveName] then return end
+	if self.CurrentMove ~= moveName then
+		self.CurrentMove = moveName
+		self.Elapsed = 0
 	end
-end
-
-function R6ProceduralAnims:SetMode(mode, duration)
-	if not mode then self:Reset(); return end
-	if self.ActiveMode ~= mode then self.ActiveMode = mode; self.Phase = 0 end
-	self.HoldTimer = duration or 0
+	self.Speed = speed or 1
+	self.Loop = R6_MOVES[moveName].loop
+	self.LockedOneShot = (not self.Loop) and (lockOneShot == true)
 	self:SetAnimateSuppressed(true)
 end
 
-function R6ProceduralAnims:Step(dt, state, rootPart)
-	if not isR6AnimMode() or not rootPart then return end
-
-	if self.HoldTimer > 0 then
-		self.HoldTimer -= dt
-		if self.HoldTimer <= 0 and not state.IsSwinging and not state.IsCrawling and not state.IsHanging and not state.IsFlipping and not state.IsVenomSmashing then
-			self:Reset()
-			return
-		end
+function R6KeyframeAnims:Stop(restoreAnimate)
+	self.CurrentMove = nil
+	self.Elapsed = 0
+	self.LockedOneShot = false
+	for _, j in pairs(self.Joints) do
+		if j and j.Parent then j.Transform = CFrame.identity end
 	end
-
-	if state.IsSwinging and self.ActiveMode ~= "WebSwing" then
-		self:SetMode("WebSwing", 0)
-	elseif state.IsCrawling and self.ActiveMode ~= "WallCrawl" then
-		self:SetMode("WallCrawl", 0)
-	elseif state.IsHanging and self.ActiveMode ~= "WebHang" then
-		self:SetMode("WebHang", 0)
+	if restoreAnimate then
+		self:SetAnimateSuppressed(false)
 	end
+end
 
-	if not self.ActiveMode then return end
-	local j = self.Joints
-	if not j.Root and not j.RShoulder then return end
+function R6KeyframeAnims:Step(dt, humanoid)
+	if not isR6AnimMode() or not self.CurrentMove then return end
+	self.Elapsed += dt * (self.Speed or 1)
+	local pose, finished = sampleR6Move(self.CurrentMove, self.Elapsed)
+	if not pose then return end
 
-	self.Phase += dt * (self.ActiveMode == "WebSwing" and 5.6 or 7.8)
-	local blend = clamp(dt * 18, 0, 1)
-
-	local rootCF, neckCF, rArmCF, lArmCF, rLegCF, lLegCF =
-		CFrame.identity, CFrame.identity, CFrame.identity, CFrame.identity, CFrame.identity, CFrame.identity
-
-	if self.ActiveMode == "WebSwing" then
-		local vel = rootPart.AssemblyLinearVelocity
-		local ropeUp = safeUnit(state.SwingAnchorPos - rootPart.Position, Vector3.yAxis).Y
-		local pitch = clamp(-vel.Y * 0.008 - 0.36 - ropeUp * 0.14, -0.78, 0.22)
-		local wave = math.sin(self.Phase)
-		local leadRight = (state.ActiveHand == "Right")
-		local anchorAim = clamp(ropeUp * 26, -15, 32)
-
-		rootCF = CFrame.Angles(pitch, wave * 0.13, -wave * 0.07)
-		neckCF = CFrame.Angles(-pitch * 0.55, 0, 0)
-		if leadRight then
-			rArmCF = CFrame.Angles(math.rad(-148 - anchorAim), 0, math.rad(-10))
-			lArmCF = CFrame.Angles(math.rad(22 + wave * 16), 0, math.rad(12))
+	if self.CurrentMove == "WebSwing" and RootPart then
+		local ropeUp = safeUnit(State.SwingAnchorPos - RootPart.Position, Vector3.yAxis).Y
+		local aim = math.rad(clamp(ropeUp * 22, -14, 26))
+		if State.ActiveHand == "Right" then
+			pose.RShoulder = pose.RShoulder * CFrame.Angles(-aim, 0, 0)
 		else
-			lArmCF = CFrame.Angles(math.rad(-148 - anchorAim), 0, math.rad(10))
-			rArmCF = CFrame.Angles(math.rad(22 - wave * 16), 0, math.rad(-12))
+			pose.LShoulder = pose.LShoulder * CFrame.Angles(-aim, 0, 0)
 		end
-		local legTail = clamp(-vel.Y * 0.004, -0.25, 0.25)
-		rLegCF = CFrame.Angles(math.rad(-24 + wave * 14) + legTail, 0, math.rad(-2))
-		lLegCF = CFrame.Angles(math.rad(-24 - wave * 14) + legTail, 0, math.rad(2))
-	elseif self.ActiveMode == "WallCrawl" then
-		local s, c = math.sin(self.Phase), math.cos(self.Phase)
-		rArmCF = CFrame.Angles(math.rad(-68 + s * 44), 0, 0)
-		lArmCF = CFrame.Angles(math.rad(-68 - s * 44), 0, 0)
-		rLegCF = CFrame.Angles(math.rad(-26 - s * 34), 0, 0)
-		lLegCF = CFrame.Angles(math.rad(-26 + s * 34), 0, 0)
-		rootCF = CFrame.Angles(math.rad(-12), c * 0.1, 0)
-	elseif self.ActiveMode == "WebHang" then
-		local s = math.sin(self.Phase * 0.45)
-		rootCF = CFrame.Angles(math.rad(12), s * 0.12, s * 0.06)
-		rArmCF = CFrame.Angles(math.rad(35), 0, math.rad(-15))
-		lArmCF = CFrame.Angles(math.rad(35), 0, math.rad(15))
-		rLegCF = CFrame.Angles(math.rad(-18), 0, math.rad(-4))
-		lLegCF = CFrame.Angles(math.rad(14), 0, math.rad(4))
-	elseif self.ActiveMode == "Flip" then
-		local spin = (self.Phase * 1.45) % (math.pi * 2)
-		rootCF = CFrame.Angles(-spin, 0, 0)
-		rArmCF = CFrame.Angles(math.rad(-120), 0, math.rad(-20))
-		lArmCF = CFrame.Angles(math.rad(-120), 0, math.rad(20))
-		rLegCF = CFrame.Angles(math.rad(-55), 0, 0)
-		lLegCF = CFrame.Angles(math.rad(-55), 0, 0)
-	elseif self.ActiveMode == "Landing" then
-		rootCF = CFrame.Angles(math.rad(18), 0, 0)
-		rLegCF = CFrame.Angles(math.rad(-48), 0, 0)
-		lLegCF = CFrame.Angles(math.rad(-48), 0, 0)
-		rArmCF = CFrame.Angles(math.rad(-20), 0, math.rad(-25))
-		lArmCF = CFrame.Angles(math.rad(-20), 0, math.rad(25))
-	elseif self.ActiveMode == "WebZip" then
-		rootCF = CFrame.Angles(math.rad(-28), 0, 0)
-		rArmCF = CFrame.Angles(math.rad(-155), 0, math.rad(-8))
-		lArmCF = CFrame.Angles(math.rad(20), 0, math.rad(10))
-		rLegCF = CFrame.Angles(math.rad(-32), 0, 0)
-		lLegCF = CFrame.Angles(math.rad(-16), 0, 0)
-	elseif self.ActiveMode == "VenomSmash" then
-		rootCF = CFrame.Angles(math.rad(24), 0, 0)
-		rArmCF = CFrame.Angles(math.rad(-135), 0, math.rad(-22))
-		lArmCF = CFrame.Angles(math.rad(-135), 0, math.rad(22))
-		rLegCF = CFrame.Angles(math.rad(-38), 0, math.rad(-12))
-		lLegCF = CFrame.Angles(math.rad(-22), 0, math.rad(12))
 	end
 
-	local targets = {
-		Root = rootCF, Neck = neckCF,
-		RShoulder = rArmCF, LShoulder = lArmCF,
-		RHip = rLegCF, LHip = lLegCF,
-	}
-	for key, cf in pairs(targets) do
-		local joint = j[key]
-		if joint and joint.Parent then joint.Transform = joint.Transform:Lerp(cf, blend) end
+	local blend = clamp(dt * 18, 0, 1)
+	for key, cf in pairs(pose) do
+		local joint = self.Joints[key]
+		if joint and joint.Parent then
+			joint.Transform = joint.Transform:Lerp(cf, blend)
+		end
+	end
+
+	if finished and not self.Loop then
+		self.LockedOneShot = false
+		if humanoid and humanoid.MoveDirection.Magnitude > 0.15 then
+			self:Stop(true)
+		else
+			self:Play("Idle", 1, false)
+		end
+	end
+end
+
+local function updateR6MoveState()
+	if not isR6AnimMode() or not RootPart or not Humanoid then return end
+	if R6KeyframeAnims.LockedOneShot then return end
+
+	if State.IsWebZipping then
+		R6KeyframeAnims:Play("WebZip", 1.1, false)
+	elseif State.IsFlipping then
+		R6KeyframeAnims:Play("Flip", 1.15, false)
+	elseif State.IsSwinging then
+		R6KeyframeAnims:Play("WebSwing", 1.0, false)
+	elseif State.IsCrawling then
+		R6KeyframeAnims:Play("WallCrawl", 1.15, false)
+	elseif State.IsHanging then
+		R6KeyframeAnims:Play("WebHang", 1.0, false)
+	elseif State.IsVenomSmashing then
+		R6KeyframeAnims:Play("VenomSmash", 1.0, false)
+	elseif not isGrounded() and RootPart.AssemblyLinearVelocity.Y < -18 then
+		R6KeyframeAnims:Play("Dive", 1.0, false)
+	else
+		if R6KeyframeAnims.CurrentMove == "Dive" or R6KeyframeAnims.CurrentMove == "WebSwing" or R6KeyframeAnims.CurrentMove == "WallCrawl" or R6KeyframeAnims.CurrentMove == "WebHang" then
+			R6KeyframeAnims:Stop(true)
+		end
 	end
 end
 
@@ -531,7 +632,7 @@ local function createAnchorReticle()
 end
 
 ------------------------------------------------------------------------------------------------
--- ANIMATOR WRAPPER (R15 + R6 / FORCE-R6 PROCEDURAL)
+-- ANIMATOR WRAPPER (R15 + R6 KEYFRAME)
 ------------------------------------------------------------------------------------------------
 local function clearAnimTracks()
 	for name, track in pairs(AnimTracks) do
@@ -566,8 +667,8 @@ local function playAnim(name, fade, speed)
 			if not t.IsPlaying then t:Play(fade or 0.15, 1, speed or 1.0) else t:AdjustSpeed(speed or 1.0) end
 			return
 		end
-		local dur = (name == "Landing") and 0.55 or (name == "Flip" and 0.45 or (name == "WebZip" and 0.56 or 0))
-		R6ProceduralAnims:SetMode(name, dur)
+		local lockOneShot = (name == "Landing" or name == "Flip" or name == "WebZip" or name == "LedgeMantel" or name == "GroundSlide" or name == "VenomSmash")
+		R6KeyframeAnims:Play(name, speed or 1.0, lockOneShot)
 		return
 	end
 	local t = AnimTracks[name]
@@ -579,7 +680,9 @@ end
 local function stopAnim(name, fade)
 	local t = AnimTracks[name]
 	if t and t.IsPlaying then t:Stop(fade or 0.2) end
-	if isR6AnimMode() and R6ProceduralAnims.ActiveMode == name then R6ProceduralAnims:Reset() end
+	if isR6AnimMode() and R6KeyframeAnims.CurrentMove == name then
+		R6KeyframeAnims:Stop(true)
+	end
 end
 
 local function playLandingAnimation()
@@ -590,7 +693,7 @@ local function playLandingAnimation()
 			t:Play(0.05, 1, 1.05)
 			task.delay(0.65, function() if t.IsPlaying and Humanoid and Humanoid.MoveDirection.Magnitude > 0.15 then t:Stop(0.2) end end)
 		else
-			R6ProceduralAnims:SetMode("Landing", 0.55)
+			R6KeyframeAnims:Play("Landing", 1.15, true)
 		end
 		return
 	end
@@ -799,7 +902,10 @@ local function updateCrawlPhysics(dt)
 	local pos, n, params = RootPart.Position, State.CrawlNormal, getRayParams()
 	local f, r = getRawInputAxes()
 	local hit = Workspace:Raycast(pos, -n * CONFIG.Crawl.DetectionDistance, params)
-	if not hit then stopCrawl(); return end
+	if not hit then
+		if isR6AnimMode() then R6KeyframeAnims:Play("LedgeMantel", 1.15, true) end
+		stopCrawl(); return
+	end
 	State.CrawlNormal = safeUnit(State.CrawlNormal:Lerp(hit.Normal, clamp(CONFIG.Crawl.NormalLerpSpeed * dt, 0, 1)), hit.Normal)
 	local camUp = safeUnit(Camera.CFrame.LookVector - n * Camera.CFrame.LookVector:Dot(n), Vector3.yAxis)
 	local camRight = safeUnit(camUp:Cross(n), Vector3.xAxis)
@@ -1027,6 +1133,9 @@ end
 local function performCombatAttack()
 	if not RootPart or not isCooldownReady("Combat") then return end
 	setCooldown("Combat", CONFIG.Combat.AttackCooldown); playSwooshSound(1.1)
+	if isR6AnimMode() and isGrounded() and RootPart.AssemblyLinearVelocity.Magnitude > 35 then
+		R6KeyframeAnims:Play("GroundSlide", 1.1, true)
+	end
 	local fwd = safeUnit(Vector3.new(Camera.CFrame.LookVector.X, 0, Camera.CFrame.LookVector.Z), RootPart.CFrame.LookVector)
 	for _, p in ipairs(Workspace:GetPartBoundsInRadius(RootPart.Position + fwd * 5.5, CONFIG.Combat.HitRange * 0.65)) do
 		if not p:IsDescendantOf(Character) and not p.Anchored then p.AssemblyLinearVelocity = fwd * CONFIG.Combat.KnockbackForce + Vector3.new(0, 16, 0) end
@@ -1036,7 +1145,7 @@ end
 local function cancelAllStates()
 	stopSwing(false); stopCrawl(); stopWebHang(); stopWebWings(); stopBodyFlip(); toggleWebShield(false); cleanupSlingshotVisuals()
 	State.IsChargingSling = false; State.IsChargingJump = false; State.IsWebZipping = false; State.IsVenomSmashing = false
-	R6ProceduralAnims:Reset(); makeCharacterUpright()
+	R6KeyframeAnims:Stop(true); makeCharacterUpright()
 end
 
 local function toggleSettingsTab(forceState)
@@ -1051,9 +1160,9 @@ local function applyRigMode()
 	IsR15 = not r6Mode
 	loadCharacterAnimations()
 	if r6Mode then
-		R6ProceduralAnims:Bind(Character)
+		R6KeyframeAnims:Bind(Character, Humanoid)
 	else
-		R6ProceduralAnims:Unbind()
+		R6KeyframeAnims:Unbind()
 	end
 end
 
@@ -1169,7 +1278,7 @@ local function updateHUDVisuals(dt)
 end
 
 local function cleanupCharacterObjects()
-	cancelAllStates(); clearAnimTracks(); R6ProceduralAnims:Unbind()
+	cancelAllStates(); clearAnimTracks(); R6KeyframeAnims:Unbind()
 	for _, c in ipairs(Connections) do c:Disconnect() end
 	table.clear(Connections)
 	if VFXFolder then VFXFolder:ClearAllChildren() end
@@ -1269,6 +1378,7 @@ RunService.Heartbeat:Connect(function(dt)
 	elseif State.IsCrawling then updateCrawlPhysics(dt)
 	elseif State.IsHanging then updateWebHangPhysics(dt)
 	elseif State.IsGliding then updateWebWingsPhysics(dt) end
+	updateR6MoveState()
 	scanSpiderSense()
 	updateBuildingAnchorReticle()
 end)
